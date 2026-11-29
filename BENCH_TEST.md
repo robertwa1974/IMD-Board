@@ -35,7 +35,9 @@ bench the ADC reads the model's nodes directly, so:
 
 ## 2. Parts
 
-- Nucleo-G031K8, USB cable (power, programming and serial all over the ST-Link USB).
+- Nucleo-G031K8 or Nucleo-G0B1RE (section 3.1b; needed for the CAN test), USB cable (power,
+  programming and serial all over the ST-Link USB).
+- For CAN: a 3.3 V CAN transceiver module (SN65HVD230 type) and a USB-CAN adapter (CANable / PCAN).
 - ADS1220 breakout module, 3.3 V. Check its schematic: **CLK tied to DGND** (internal oscillator),
   REFP0/REFN0 not tied to anything that would load the inputs, no input dividers on AIN0-2.
 - 74HC4066 (DIP-14), breadboard, jumper wires.
@@ -70,6 +72,73 @@ bench the ADC reads the model's nodes directly, so:
 Serial is PA2/PA3 = the ST-Link USB port: `pio device monitor -b 115200`.
 Nucleo-32 boards can have A4/A5 bridged to D4/D5 by solder bridges; check the Nucleo-G031K8 user
 manual (UM2591) and leave D4/D5 unconnected.
+
+### 3.1b Nucleo-G0B1RE instead (`pio run -e imd_nucleo_g0b1`, adds CAN)
+
+Same firmware ports, different header positions (UM2324 Rev 5, figure 17). Most are on the
+Arduino-style sockets (labelled on the board); five are only on the long ST morpho pin rows: **CN7**
+is the left double row, **CN10** the right one, pin 1 at the end nearest the ST-LINK USB
+connector. Every morpho pin used here is in the **outer** column (nearest the board edge): CN7 pin 21
+(odd pins are outer on CN7) and CN10 pins 12, 14, 22, 24 (even pins are outer on CN10). Count in
+twos from the top: CN10 pin 12 is the 6th outer pin, 14 the 7th, 22 the 11th, 24 the 12th; CN7
+pin 21 is the 11th outer pin. Female-to-male jumpers fit the morpho pins.
+
+| Firmware port | Use | Nucleo-G0B1RE pin | Connect to |
+|---|---|---|---|
+| PA4 | ADC_CS | A2 | ADS1220 CS |
+| PA5 | SPI SCK | D13 | ADS1220 SCLK (also drives the green LED LD4: it flickers, harmless) |
+| PA6 | SPI MISO | D12 | ADS1220 DOUT/DRDY |
+| PA7 | SPI MOSI | D11 | ADS1220 DIN |
+| PB0 | ADC_DRDY | D10 | ADS1220 DRDY |
+| PB1 | R0P_EN | A3 | 74HC4066 pin 13 (control 1) |
+| PB2 | R0N_EN | **CN10 pin 22** | 74HC4066 pin 5 (control 2) |
+| PA0 | VISO_MON | A0 | middle of 10 k / 10 k from **+5V** to GND |
+| PA8 | MHS PWM | D7 | LED + 1 k to GND (and/or scope / M5Dial) |
+| PA11 | OKHS | **CN10 pin 14** | LED + 1 k to GND |
+| PA12 | IMD_OK | **CN10 pin 12** | LED + 1 k to GND |
+| PB4 | CONT1 in | D5 | 10 k to GND; jumper to 3V3 = contactor 1 closed |
+| PB5 | CONT2 in | D4 | 10 k to GND; jumper to 3V3 = contactor 2 closed |
+| PB6 | INHIBIT in | **CN10 pin 24** | 10 k to GND; jumper to 3V3 = inhibit |
+| PB7 | heartbeat | **CN7 pin 21** | optional LED + 1 k |
+| PB8 | CAN RX | D15 | CAN transceiver module RX (CRX / R) |
+| PB9 | CAN TX | D14 | CAN transceiver module TX (CTX / D) |
+| | 3.3 V | +3V3 (power socket) | ADS1220 AVDD + DVDD, 74HC4066 pin 14, CAN module VCC, input jumpers |
+| | 5 V | +5V (power socket) | top of the VISO 10 k / 10 k only |
+| | GND | GND (power socket) | everything else |
+
+Leave A4/A5 unconnected: on this board they can be bridged to PB9/PB8 (the CAN pins). Serial is
+PA2/PA3 = the ST-Link USB port, as on the G031.
+
+**74HC4066 (DIP-14)**, notch to the left, pin 1 bottom-left, counting anticlockwise:
+
+```
+            14  13  12  11  10   9   8
+           VCC  1C  4C  4A  4B  3B  3A
+          +--------------------------+
+          |)  74HC4066               |
+          +--------------------------+
+            1A  1B  2B  2A  2C  3C  GND
+             1   2   3   4   5   6   7
+```
+
+- Pin 14 to 3V3, pin 7 to GND, 100 nF across them right at the chip.
+- Switch 1 (R0P): pin 1 to the 4.7 k from HVP, pin 2 to E. Control pin 13 from A3.
+- Switch 2 (R0N): pin 4 to E, pin 3 to the 4.7 k to GND. Control pin 5 from CN10 pin 22.
+- **Tie the unused controls (pins 6 and 12) to GND**: floating CMOS inputs switch at random. Pins
+  8-11 (switches 3 and 4) stay unconnected.
+- A switch conducts both ways, so which side is "A" or "B" does not matter.
+
+**ADS1220 breakout**: the common purple module has DRDY, MISO (= DOUT), MOSI (= DIN), SCLK, CS, CLK,
+DVDD, DGND on one side and AIN0-AIN3, REFN0, REFP0, AVDD, AGND on the other, no regulator, separate
+analog / digital supplies: **DVDD and AVDD both to 3V3**, DGND and AGND to GND, CLK to GND, AIN3 /
+REFN0 / REFP0 unconnected. Before wiring, check with the meter (unpowered) that AIN0-AIN2 read open
+to AGND (a slowly rising reading = a small capacitor, fine; a steady kOhm value = a resistor that
+would load the bridge). Other modules: names vary (check the silkscreen and schematic). Wire CS, SCLK,
+DIN, DOUT (sometimes DOUT/DRDY or MISO) and DRDY as in the table. If the module brings out CLK, tie
+it to GND (internal oscillator). AIN0 = HVP, AIN1 = E, AIN2 = KE, AIN3 unconnected. If it has an
+on-board 3.3 V regulator, feed its VCC from 3V3 anyway (or 5V if it requires it; the logic is then
+still 3.3 V only if the module says so - **check before connecting a 5 V-powered module to the
+Nucleo**).
 
 ### 3.2 The bridge model
 
@@ -177,9 +246,8 @@ bug), the watchdog (needs a deliberately hung build), anything on the HV side of
 
 ## 7. CAN on a Nucleo-G0B1RE
 
-Same bridge model, same firmware with CAN: `pio run -e imd_nucleo_g0b1 -t upload`. The firmware uses
-port names, so wire the same ports as above on the Nucleo-64 morpho headers (PA0, PA4-PA8, PA11,
-PA12, PB0-PB7; pin locations in UM2324). PA5 also drives the board's green LED: it flickers with SPI.
+Same bridge model, same firmware with CAN: `pio run -e imd_nucleo_g0b1 -t upload`, wired as in
+section 3.1b.
 
 - CAN: PB8 = D15 (RX), PB9 = D14 (TX) to a 3.3 V CAN transceiver module (SN65HVD230 or similar),
   and that to a USB-CAN adapter (CANable / PCAN) at 500 kbit/s, 120 ohm at each end of the short bus.
