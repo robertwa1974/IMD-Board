@@ -1,13 +1,15 @@
 # Bench test: IMD firmware on a Nucleo-G031K8 (no HV)
 
-Runs the real IMD firmware (`pio run -e imd`) on a Nucleo-G031K8 (same MCU as the board) against a
-**scaled low-voltage model** of the measurement bridge. Nothing here is above 5 V.
+Runs the real IMD firmware (`pio run -e imd_nucleo_g031`) on a Nucleo-G031K8 (the rev A MCU; the
+board now uses the pin-compatible STM32G0B1, which adds CAN) against a **scaled low-voltage model** of
+the measurement bridge. Nothing here is above 5 V. Section 7 repeats it on a Nucleo-G0B1RE to test CAN.
 
 What it proves before any IMD board exists: the ADS1220 driver, the P/N measurement cycle, the
 bridge solve, speed start, OKHS trip and recovery, earth-connection (E/KE) detection, dead-switch
 detection, inhibit, contactor scope, VBUS-transient handling and the 60 s stale warning, both
-calibration steps, the MHS PWM encoding (cross-checked with the M5Dial decoder) and the `$IMD`
-status frames.
+calibration steps, the MHS PWM encoding (cross-checked with the M5Dial decoder), the `$IMD`
+status frames with the warning flag and diagnostic word, the threshold settings and (section 7) the
+iso165C-compatible CAN messages.
 
 What it does not prove: anything HV (isolation, creepage, the TPSI2140, the dividers' voltage
 coefficient), the isolated supply, the IR155-style 12 V output stage.
@@ -96,12 +98,14 @@ manual (UM2591) and leave D4/D5 unconnected.
 ## 4. Build and flash
 
 ```
-pio run -e imd -t upload
+pio run -e imd_nucleo_g031 -t upload
 pio device monitor -b 115200
 ```
 
-You should see the banner (`IMD fw start, ADS1220 ok`), the calibration line, a `$IMD,...` frame
-every 0.5 s and a `# IMD ...` line every second. `LOG OFF` silences the `#` lines.
+You should see the banner (`IMD fw 2.0 start, ADS1220 ok`), the calibration and settings lines
+(`CFG ... ERR=100/V WARN=500/V MEAN=2 CAN=n/a`), a `$IMD,2,...` frame every 0.5 s and a `# IMD ...`
+line every second. `LOG OFF` silences the `#` lines. Until both calibration steps are done the frame's
+last field (diag) shows `0080` (not calibrated).
 
 ## 5. Expected readings
 
@@ -112,7 +116,8 @@ Firmware readings are real-board units (bench x 100). With the AA cell (~400 V e
 | open | open | INF or very high | INF or very high | - | on |
 | 200 k | 200 k | ~20 M | ~20 M | 50 k | on |
 | 10 k | open | ~1 M | high | 2.5 k | on |
-| 2 k | open | ~200 k | high | 500 | on (warn level) |
+| 2 k | open | ~200 k | high | 500 | on; warning flag 80 / `warn=1` (right at the 500 ohm/V warning level: may toggle) |
+| 1 k | open | ~100 k | high | 250 | on, `warn=1` |
 | 470 ohm | open | ~47 k | high | 117 | stays on if it was on; does **not** come on from a cold start (needs 125 ohm/V = 50 k): hysteresis |
 | 330 ohm | open | ~33 k | high | 82 | **off** after 2 cycles |
 | open | 330 ohm | high | ~33 k | 82 | **off** |
@@ -155,11 +160,37 @@ Tick each one; note the status line / frame when something looks wrong.
 10. **Frames.** Copy a few `$IMD` lines from the monitor. Each should match the `# IMD` line, `seq`
     should go up by one, and the checksum must be right (the economizer's `imd` command will count
     `bad=` frames once stacked).
+11. **Thresholds and diagnostics.**
+    - 1 k from HVP to CH: `warn=1`, frame flags include 80, OKHS stays on. Remove: it clears.
+    - `CFG ERR 150k`: with the 1 k still in (~100 k real) OKHS drops within 2 cycles although
+      100 k is far above 100 ohm/V; `CFG ERR 100/V` restores it. `CFG WARN 400k`, `CFG MEAN 3`: shown
+      by `CFG`, kept after a reset (power-cycle the Nucleo).
+    - Pull the cell: diag `0008` (no HV). Pull the ADS1220 VDD wire: `0001` within a cycle, back when
+      reconnected (the firmware retries every 5 s).
 
 Not testable here: the R0 interlock (no command can request both switches; it guards against a code
 bug), the watchdog (needs a deliberately hung build), anything on the HV side of the real board.
 
-## 7. After the bench
+## 7. CAN on a Nucleo-G0B1RE
+
+Same bridge model, same firmware with CAN: `pio run -e imd_nucleo_g0b1 -t upload`. The firmware uses
+port names, so wire the same ports as above on the Nucleo-64 morpho headers (PA0, PA4-PA8, PA11,
+PA12, PB0-PB7; pin locations in UM2324). PA5 also drives the board's green LED: it flickers with SPI.
+
+- CAN: PB8 = D15 (RX), PB9 = D14 (TX) to a 3.3 V CAN transceiver module (SN65HVD230 or similar),
+  and that to a USB-CAN adapter (CANable / PCAN) at 500 kbit/s, 120 ohm at each end of the short bus.
+- Every second an ID 0x37 frame, 6 bytes: R_ISO kOhm (little-endian), IMC_STATUS, VIFC_STATUS. With
+  the 1 k row: ~100 (0x64 0x00) and IMC_STATUS bit 5 (warning). With 330 ohm: ~33 and bit 0.
+- Send ID 0x22 `35 00 00 00 00` (get R_ISO): reply 0x23 `35 <kOhm lo> <kOhm hi> <side> <count>`.
+- Send `28 FA 00 00 00` (error threshold 250 k): reply echoes it, `CFG` shows `ERR=250k`.
+  `CA 01 FF FF 00` locks: the same set command now returns `FF E8 03 28 00` (error 1000). `CA 00 00 00 00`
+  unlocks.
+- Send `CB 00 00 00 00` (measurement off): R0 switches stop, VIFC_STATUS bit 0 set, diag 1000.
+  `CB 01 00 00 00` resumes.
+- `CFG CAN DETAIL ON`: an extra ID 0x38 frame (Rp, Rn, VBUS, diag). Unplug the adapter: after the
+  transmit errors diag bit 0800 appears; plug it back and it clears.
+
+## 8. After the bench
 
 Record Rp/Rn for each row, the CAL result and anything odd in an issue or in `DESIGN_NOTES.md`.
 Once the truck's Y-capacitance is measured (bus-side test), set `maxPhaseMs` from it and repeat the

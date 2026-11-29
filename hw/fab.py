@@ -42,7 +42,7 @@ def bom():
     """JLCPCB BOM: Comment, Designator, Footprint, LCSC Part #. Grouped by value+footprint+LCSC."""
     groups = OrderedDict()
     for p in design.parts:
-        if not p["footprint"] or p["ref"].startswith(("#", "H")):
+        if not p["footprint"] or p["ref"].startswith(("#", "H", "JP")):   # JP = solder jumper (copper only)
             continue
         fp = p["footprint"].split(":")[1]
         key = (p["value"], fp, p["lcsc"], p["mpn"])
@@ -76,7 +76,7 @@ def cpl():
         w.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])
         for row in r:
             ref = row["Ref"]
-            if ref in HAND or ref.startswith("H"):
+            if ref in HAND or ref.startswith(("H", "JP")):
                 continue
             w.writerow([ref, row["PosX"] + "mm", row["PosY"] + "mm",
                         "Top" if row["Side"].lower() == "top" else "Bottom", row["Rot"]])

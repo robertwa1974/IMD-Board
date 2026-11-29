@@ -3,6 +3,9 @@
 Pinouts were taken from the TI datasheets:
   UCC12050     SNVSB38D (Jan 2021), DVE SOIC-16 wide, Table 5-1
   TPSI2140-Q1  SLVSFR3B (Jun 2023), DWQ SOIC-11, Table 5.1 and DWQ0011A land pattern (HV option)
+  ISO1042      SLLSEY3 (DWV SOIC-8 pin functions)
+  STM32G0B1KBTx  ST open pin data STM32G0B1K(B-C-E)Tx.xml (LQFP32 standard pinout; KiCad 10 has
+                 no G0B1 LQFP32 symbol). Pin-for-pin identical to the STM32G031K8Tx on every pin used.
 """
 import os
 import uuid
@@ -27,7 +30,7 @@ def pin(etype, num, name, x, y, ang, length=2.54):
             [S("name"), name, FONT], [S("number"), str(num), FONT]]
 
 
-def symbol(name, ref, value, footprint, datasheet, desc, w, h, pins):
+def symbol(name, ref, value, footprint, datasheet, desc, w, h, pins, barrier_line=True):
     """Rectangle body of half-width w, half-height h; pins given as (etype,num,name,side,offset)."""
     body = [S("rectangle"), [S("start"), -w, h], [S("end"), w, -h],
             [S("stroke"), [S("width"), 0.254], [S("type"), S("default")]],
@@ -48,8 +51,28 @@ def symbol(name, ref, value, footprint, datasheet, desc, w, h, pins):
             prop("Footprint", footprint, 0, 0, True),
             prop("Datasheet", datasheet, 0, 0, True),
             prop("Description", desc, 0, 0, True),
-            [S("symbol"), f"{name}_0_1", body, barrier],
+            [S("symbol"), f"{name}_0_1", body, *([barrier] if barrier_line else [])],
             [S("symbol"), f"{name}_1_1", *plist]]
+
+
+# STM32G0B1KBTx (LQFP32, standard pinout): left pins 1-16, right pins 32-17 top to bottom.
+_G0B1 = {1: "PB9", 2: "PC14", 3: "PC15", 4: "VDD", 5: "VSS", 6: "PF2-NRST", 7: "PA0", 8: "PA1",
+         9: "PA2", 10: "PA3", 11: "PA4", 12: "PA5", 13: "PA6", 14: "PA7", 15: "PB0", 16: "PB1",
+         17: "PB2", 18: "PA8", 19: "PA9", 20: "PC6", 21: "PA10", 22: "PA11[PA9]", 23: "PA12[PA10]",
+         24: "PA13", 25: "PA14-BOOT0", 26: "PA15", 27: "PB3", 28: "PB4", 29: "PB5", 30: "PB6",
+         31: "PB7", 32: "PB8"}
+
+
+def _g0b1_pins():
+    out = []
+    for i in range(1, 33):
+        name = _G0B1[i]
+        et = "power_in" if i in (4, 5) else "bidirectional"
+        if i <= 16:
+            out.append((et, i, name, "L", (8 - i) * 2.54 + 1.27))
+        else:
+            out.append((et, i, name, "R", (i - 25) * 2.54 + 1.27))
+    return out
 
 
 SYMBOLS = [
@@ -83,6 +106,23 @@ SYMBOLS = [
                ("no_connect", 10, "SM", "R", 0),
                ("passive", 9, "S2", "R", -7.62),
            ]),
+    symbol("ISO1042DWV", "U", "ISO1042DWVR", "Package_SO:SOIC-8_7.5x5.85mm_P1.27mm",
+           "https://www.ti.com/lit/ds/symlink/iso1042.pdf",
+           "Isolated CAN FD transceiver, 5 kVrms reinforced, 8.5 mm creepage, VCC1 1.71-5.5 V, VCC2 5 V",
+           10.16, 7.62, [
+               ("power_in", 1, "VCC1", "L", 3.81),
+               ("input", 2, "TXD", "L", 1.27),
+               ("output", 3, "RXD", "L", -1.27),
+               ("power_in", 4, "GND1", "L", -3.81),
+               ("power_in", 8, "VCC2", "R", 3.81),
+               ("bidirectional", 7, "CANH", "R", 1.27),
+               ("bidirectional", 6, "CANL", "R", -1.27),
+               ("power_in", 5, "GND2", "R", -3.81),
+           ]),
+    symbol("STM32G0B1KBTx", "U", "STM32G0B1KBT6", "Package_QFP:LQFP-32_7x7mm_P0.8mm",
+           "https://www.st.com/resource/en/datasheet/stm32g0b1kb.pdf",
+           "Arm Cortex-M0+ MCU, 128 kB flash, 144 kB RAM, FDCAN, LQFP32 (standard pinout)",
+           12.7, 21.59, _g0b1_pins(), barrier_line=False),
 ]
 
 

@@ -15,7 +15,14 @@ namespace imd {
 struct Config {
   float r0 = 480e3f;              // bridge resistor (4 x 120k)
   float rdiv = 2.409e6f;          // E || KE sense dividers, each 4 x 1.2M + 18k
-  float responseOhmPerV = 100.0f; // OKHS drops below this x Vbus (FMVSS 305 / ECE R100 DC limit)
+  // Error threshold: OKHS drops below responseOhmPerV x Vbus (FMVSS 305 / ECE R100 DC limit), or
+  // below errAbsOhm when that is set (> 0: a fixed value, as set over CAN on an iso165C).
+  float responseOhmPerV = 100.0f;
+  float errAbsOhm = 0.0f;
+  // Warning threshold: status only (frame flag, CAN), OKHS is not affected. Never below the error
+  // threshold. Same hysteresis and trip-cycle filter as the error threshold.
+  float warnOhmPerV = 500.0f;
+  float warnAbsOhm = 0.0f;
   float hysteresis = 0.25f;       // OKHS returns at threshold x (1 + hysteresis)
   uint8_t tripCycles = 2;         // consecutive low results before OKHS drops (spike rejection)
   float minVbus = 20.0f;          // below: no HV or HV tap lost -> device error
@@ -41,6 +48,12 @@ struct Config {
   // No valid measurement for this long while HV is live and not inhibited -> "stale" warning.
   // Outputs keep showing the last valid result (a warning, not a fault).
   uint32_t staleMs = 60000;
+
+  float errThreshold(float vbus) const { return errAbsOhm > 0.0f ? errAbsOhm : responseOhmPerV * vbus; }
+  float warnThreshold(float vbus) const {
+    const float w = warnAbsOhm > 0.0f ? warnAbsOhm : warnOhmPerV * vbus;
+    return fmaxf(w, errThreshold(vbus));
+  }
 };
 
 struct Inputs {
@@ -65,10 +78,13 @@ struct Status {
   float fP = 0, fN = 0;      // last settled Vn/Vbus per phase
   float vbus = 0;
   bool systemScope = false;  // true when a contactor was closed for the whole last cycle
-  bool insOk = false;        // insulation above threshold (with hysteresis)
+  bool insOk = false;        // insulation above the error threshold (with hysteresis)
+  bool insWarn = false;      // insulation below the warning threshold (with hysteresis)
   bool sstGood = false;      // speed-start verdict (first cycle only)
   uint32_t cycles = 0;
-  uint8_t earthCount = 0, badCount = 0, lowCount = 0;
+  uint8_t earthCount = 0, badCount = 0, lowCount = 0, warnCount = 0;
+  bool visoBad = false;      // isolated supply out of its window (device error)
+  bool noHv = false;         // VBUS below minVbus (device error)
   bool lastSettled = false;  // last cycle settled (vs. timed out)
   bool lastRelaxed = false;  // last cycle needed the relaxed VBUS-stability limit
   bool stale = false;        // no valid measurement for cfg.staleMs while HV live (degraded)
@@ -103,6 +119,8 @@ class Monitor {
   Outputs step(uint32_t nowMs, const Inputs& in);
   const Status& status() const { return st_; }
   const Config& config() const { return cfg_; }
+  // Changes settings (thresholds, filters) without losing the measurement state.
+  void setConfig(const Config& cfg) { cfg_ = cfg; }
 
  private:
   void restart(uint32_t now);

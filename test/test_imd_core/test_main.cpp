@@ -235,6 +235,45 @@ static void test_fault_appearing_while_running_trips_and_recovers() {
   TEST_ASSERT_TRUE(s.out.okhs);
 }
 
+// 400 V: error 100 ohm/V = 40k, warning 500 ohm/V = 200k. 100k is a warning, OKHS stays high.
+static void test_warning_threshold_sets_and_clears_without_touching_okhs() {
+  Sim s;
+  s.run(15.0f);
+  TEST_ASSERT_TRUE(s.out.okhs);
+  TEST_ASSERT_FALSE(s.mon.status().insWarn);
+  s.plant.rn = 100e3f;
+  s.run(15.0f);
+  TEST_ASSERT_TRUE(s.mon.status().insWarn);
+  TEST_ASSERT_TRUE(s.out.okhs);
+  // Inside the hysteresis band (200k..250k): stays in warning.
+  s.plant.rn = 230e3f;
+  s.run(15.0f);
+  TEST_ASSERT_TRUE(s.mon.status().insWarn);
+  s.plant.rn = 20e6f;
+  s.run(15.0f);
+  TEST_ASSERT_FALSE(s.mon.status().insWarn);
+}
+
+static void test_absolute_thresholds_and_runtime_change() {
+  Config c;
+  TEST_ASSERT_FLOAT_WITHIN(1.0f, 40e3f, c.errThreshold(400.0f));
+  TEST_ASSERT_FLOAT_WITHIN(1.0f, 200e3f, c.warnThreshold(400.0f));
+  c.errAbsOhm = 250e3f;  // warning below error: the warning threshold follows the error one
+  TEST_ASSERT_FLOAT_WITHIN(1.0f, 250e3f, c.warnThreshold(400.0f));
+
+  Sim s;
+  s.plant.rn = 150e3f;
+  s.run(15.0f);
+  TEST_ASSERT_TRUE(s.out.okhs);               // 150k > 40k
+  Config strict = s.mon.config();
+  strict.errAbsOhm = 300e3f;                  // e.g. set over CAN
+  s.mon.setConfig(strict);
+  s.run(15.0f);
+  TEST_ASSERT_FALSE(s.out.okhs);
+  TEST_ASSERT_TRUE(s.mon.status().insWarn);
+  assertRel(150e3f, s.mon.status().rn, 0.05f);  // measurement state survived the change
+}
+
 static void test_broken_ke_wire_is_earth_fault() {
   Sim s;
   s.plant.keBroken = true;
@@ -531,6 +570,8 @@ int main() {
   RUN_TEST(test_healthy_vehicle_reads_correctly);
   RUN_TEST(test_fault_below_100_ohm_per_volt_drops_okhs);
   RUN_TEST(test_fault_appearing_while_running_trips_and_recovers);
+  RUN_TEST(test_warning_threshold_sets_and_clears_without_touching_okhs);
+  RUN_TEST(test_absolute_thresholds_and_runtime_change);
   RUN_TEST(test_broken_ke_wire_is_earth_fault);
   RUN_TEST(test_broken_e_wire_is_earth_fault_not_perfect_isolation);
   RUN_TEST(test_no_hv_is_device_error);

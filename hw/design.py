@@ -9,7 +9,7 @@ Three potential domains:
   HV   : GND_HV (= HV- pack terminal), VISO_HV (5 V isolated), 3V3_HV. MCU + ADC live here.
   E/KE : chassis connections of the measurement bridge. Same potential as LV GND in the
          vehicle, but they reach the HV domain only through MOhm strings and the R0 switches.
-Only the UCC12050, ISO7763, ISO7721 and TPSI2140 bodies cross the HV/LV barrier.
+Only the UCC12050, ISO7763, ISO7721, ISO1042 and TPSI2140 bodies cross the HV/LV barrier.
 """
 from collections import OrderedDict
 
@@ -82,11 +82,11 @@ B = "Stand-alone connector"
 # The 12 V-level inputs and the UART are conditioned in the "Stand-alone inputs" block (end of file).
 part("J", "Connector_Generic:Conn_02x06_Top_Bottom", "Micro-Fit 2x6",
      "Connector_Molex:Molex_Micro-Fit_3.0_43045-1200_2x06_P3.00mm_Horizontal",
-     {1: "12V_J2", 2: "GND", 3: "IMD_MHS", 4: "IMD_OKHS", 5: "GND", 6: None,
+     {1: "12V_J2", 2: "GND", 3: "IMD_MHS", 4: "IMD_OKHS", 5: "CANL", 6: "CANH",
       7: "CONT1_J2", 8: "CONT2_J2", 9: "INHIBIT_J2", 10: "GND", 11: "UART_IN_J2", 12: "UART_OUT_J2"},
      B, ref="J2", mpn="Molex 43045-1200", lcsc="C277636",
-     note="Stand-alone: 1 +12V, 2/5/10 GND, 3 MHS, 4 OKHS, 6 spare, 7 CONT1, 8 CONT2, 9 INHIBIT (12 V level), "
-          "11 UART into IMD, 12 UART from IMD (3.3 V)")
+     note="1 +12V, 2/10 GND, 3 MHS, 4 OKHS, 5 CANL, 6 CANH, 7 CONT1, 8 CONT2, 9 INHIBIT (12 V level), "
+          "11 UART into IMD, 12 UART from IMD (3.3 V). CAN is also used when stacked")
 
 # --------------------------------------------------------------------------- LV power
 B = "LV power input"
@@ -198,7 +198,7 @@ R("10k", "VISO_MON", "GND_HV", B)
 C("100n", "VISO_MON", "GND_HV", B)
 
 B = "HV MCU"
-part("U", "MCU_ST_STM32G0:STM32G031K8Tx", "STM32G031K8T6", "Package_QFP:LQFP-32_7x7mm_P0.8mm",
+part("U", "imd:STM32G0B1KBTx", "STM32G0B1KBT6", "Package_QFP:LQFP-32_7x7mm_P0.8mm",
      {4: "3V3_HV", 5: "GND_HV", 6: "NRST_HV",
       7: "VISO_MON",                       # PA0  ADC_IN0
       9: "MCU_TX", 10: "MCU_RX",           # PA2/PA3 USART2 (AF1)
@@ -209,9 +209,11 @@ part("U", "MCU_ST_STM32G0:STM32G031K8Tx", "STM32G031K8T6", "Package_QFP:LQFP-32_
       22: "OKHS_HV", 23: "IMD_OK_HV",      # PA11, PA12
       28: "CONT1_HV", 29: "CONT2_HV", 30: "INHIBIT_HV",   # PB4, PB5, PB6
       31: "LED_HB",                        # PB7 heartbeat
+      32: "CAN_RX_HV", 1: "CAN_TX_HV",     # PB8 FDCAN1_RX, PB9 FDCAN1_TX (AF3)
       24: "SWDIO_HV", 25: "SWCLK_HV",
-      1: None, 2: None, 3: None, 8: None, 20: None, 26: None, 27: None, 32: None},
-     B, mpn="STM32G031K8T6", lcsc="C432203", note="Same MCU as the economizer")
+      2: None, 3: None, 8: None, 19: None, 20: None, 21: None, 26: None, 27: None},
+     B, mpn="STM32G0B1KBT6 (standard pinout - NOT the KBT6N alternative pinout)", lcsc="C5270165",
+     note="FDCAN for the iso165C-compatible CAN interface. LQFP32 pin-compatible with the G031K8 for every pin used")
 C("100n", "3V3_HV", "GND_HV", B)
 C("4.7u", "3V3_HV", "GND_HV", B)
 C("100n", "NRST_HV", "GND_HV", B)
@@ -291,6 +293,26 @@ part("U", "Power_Protection:SRV05-4", "SRV05-4", "Package_TO_SOT_SMD:SOT-23-6",
      {1: "UART_IN_J2", 2: "GND", 3: "UART_OUT_J2", 4: None, 5: "3V3_LV", 6: None}, B,
      mpn="SRV05-4 (MSKSEMI)", lcsc="C2836319", note="ESD on the J2 UART pins")
 
+# --------------------------------------------------------------------------- CAN
+# Bender iso165C-compatible CAN (firmware lib/imd_core/imd_iso165.h). Isolated transceiver across
+# the barrier: logic side on the HV MCU, bus side on 5V_LV / chassis GND, so the vehicle CAN sees
+# a normal chassis-referenced node. Bus on J2 pins 5/6 (stacked or stand-alone).
+B = "CAN (barrier)"
+part("U", "imd:ISO1042DWV", "ISO1042DWVR", "Package_SO:SOIC-8_7.5x5.85mm_P1.27mm",
+     {1: "3V3_HV", 2: "CAN_TX_HV", 3: "CAN_RX_HV", 4: "GND_HV",
+      8: "5V_LV", 7: "CANH", 6: "CANL", 5: "GND"}, B,
+     mpn="ISO1042DWVR (reinforced; not ISO1042B = basic)", lcsc="C2671714",
+     note="5 kVrms reinforced, 8.5 mm creepage (DWV). TXD has an internal pull-up: recessive while the MCU resets")
+C("100n", "3V3_HV", "GND_HV", B, note="VCC1")
+C("100n", "5V_LV", "GND", B, note="VCC2")
+C("1u", "5V_LV", "GND", B, note="VCC2 bulk (dominant bit draws ~70 mA)")
+B = "CAN bus (LV side)"
+R("120", "CANH", "CAN_TERM", B, note="Bus termination: close JP1 only if this node is at a bus end")
+part("JP", "Jumper:SolderJumper_2_Open", "TERM", "Jumper:SolderJumper-2_P1.3mm_Open_RoundedPad1.0x1.5mm",
+     {1: "CAN_TERM", 2: "CANL"}, B, ref="JP1", note="Open = no termination (default)")
+part("D", "Power_Protection:SZNUP2105L", "SZNUP2105L", FP_SOT23, {1: "CANH", 2: "CANL", 3: "GND"}, B,
+     mpn="SZNUP2105LT1G", lcsc="C233494", note="24 V CAN ESD / transient protection (automotive)")
+
 # --------------------------------------------------------------------------- mechanical
 # H1-H4 on the economizer's 69 x 59 grid; H5/H6 support the 34 mm overhang on the HV side.
 for i in range(6):
@@ -315,6 +337,7 @@ LCSC_GENERIC = {
     ("1k", FP_R0603): "C21190",          # B
     ("22k", FP_R0603): "C31850",         # B
     ("100", FP_R0603): "C22775",         # B
+    ("120", FP_R0603): "C22787",         # B
     ("18k", FP_R0603): "C25810",         # B
     ("5.6k", FP_R0603): "C23189",        # B
     ("1.2M", FP_R1206): "C22107",        #    Uni-Royal 1 % 200 V
@@ -354,7 +377,7 @@ def check():
     # Domain check: no part may touch both LV GND-domain and HV GND-domain nets except barrier parts.
     lv = {"GND", "VLV", "5V_LV", "3V3_LV", "12V_STACK", "12V_J2"}
     hv = {"GND_HV", "VISO_HV", "3V3_HV"}
-    barrier = {p["ref"] for p in parts if p["lib_id"] in ("imd:UCC12050", "Isolator:ISO7763DW", "Isolator:ISO7721DWV")}
+    barrier = {p["ref"] for p in parts if p["lib_id"] in ("imd:UCC12050", "Isolator:ISO7763DW", "Isolator:ISO7721DWV", "imd:ISO1042DWV")}
     for p in parts:
         ns = set(p["pins"].values())
         if ns & lv and ns & hv and p["ref"] not in barrier:

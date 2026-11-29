@@ -27,7 +27,7 @@ static Frame example() {
 static void test_golden_frame() {
   char buf[kMaxLine];
   const size_t n = format(example(), buf, sizeof buf);
-  TEST_ASSERT_EQUAL_STRING("$IMD,1,42,NORM,1,OK,20410,19870,3984,0,72*6F\r\n", buf);  // documented example
+  TEST_ASSERT_EQUAL_STRING("$IMD,2,42,NORM,1,OK,20410,19870,3984,0,72,0000*40\r\n", buf);  // documented example
   TEST_ASSERT_EQUAL_UINT32(strlen(buf), n);
 }
 
@@ -42,6 +42,7 @@ static void test_round_trip_all_codes_and_values() {
         Frame f = example();
         f.mode = m; f.state = s; f.rpK = v; f.rnK = values[(v % 7)]; f.ok = (v & 1);
         f.seq = (uint8_t)(v * 7); f.ageS = v == kNoValue ? 0 : v % 100000; f.flags = 0xFF;
+        f.diag = (uint16_t)(v * 2654435761u >> 16);
         char buf[kMaxLine];
         TEST_ASSERT_TRUE(format(f, buf, sizeof buf) > 0);
         Frame g;
@@ -52,6 +53,7 @@ static void test_round_trip_all_codes_and_values() {
         TEST_ASSERT_EQUAL_UINT32(f.seq, g.seq);
         TEST_ASSERT_EQUAL_UINT32(f.ageS, g.ageS);
         TEST_ASSERT_EQUAL_UINT8(f.flags, g.flags);
+        TEST_ASSERT_EQUAL_UINT16(f.diag, g.diag);
       }
     }
   }
@@ -61,6 +63,7 @@ static void test_worst_case_length_fits() {
   Frame f;
   f.seq = 255; f.mode = Mode::EarthFault; f.state = State::Calibrating;
   f.rpK = kOpen - 1; f.rnK = kOpen - 1; f.vbusDv = 99999; f.ageS = 0xFFFFFFFFu; f.flags = 0xFF;
+  f.diag = 0xFFFF;
   char buf[kMaxLine];
   TEST_ASSERT_TRUE(format(f, buf, sizeof buf) > 0);
   TEST_ASSERT_EQUAL_UINT32(0, format(f, buf, 20));  // too small: refused, not truncated
@@ -118,6 +121,16 @@ static void test_rejects_bad_fields_even_with_valid_checksum() {
   TEST_ASSERT_FALSE(parse(withCs("IMD,1,42,NORM,1,OK,20410,19870,3984,0,7"), &g));      // 1 flag digit
   TEST_ASSERT_FALSE(parse(withCs("IMX,1,42,NORM,1,OK,20410,19870,3984,0,72"), &g));     // talker
   TEST_ASSERT_FALSE(parse(withCs("IMD,1,42,NORM,1,OK,,19870,3984,0,72"), &g));          // empty
+  // v2: twelfth field, four hex digits of diagnostics
+  TEST_ASSERT_TRUE(parse(withCs("IMD,2,42,NORM,1,OK,20410,19870,3984,0,F2,1a0F"), &g));
+  TEST_ASSERT_EQUAL_UINT16(0x1A0F, g.diag);
+  TEST_ASSERT_EQUAL_UINT8(0xF2, g.flags);
+  TEST_ASSERT_TRUE(parse(withCs("IMD,1,42,NORM,1,OK,20410,19870,3984,0,72"), &g));       // v1: diag 0
+  TEST_ASSERT_EQUAL_UINT16(0, g.diag);
+  TEST_ASSERT_FALSE(parse(withCs("IMD,2,42,NORM,1,OK,20410,19870,3984,0,72,000"), &g));  // 3 digits
+  TEST_ASSERT_FALSE(parse(withCs("IMD,2,42,NORM,1,OK,20410,19870,3984,0,72,00G0"), &g)); // not hex
+  TEST_ASSERT_FALSE(parse(withCs("IMD,3,42,NORM,1,OK,20410,19870,3984,0,72,0000"), &g)); // version
+  TEST_ASSERT_FALSE(parse(withCs("IMD,2,42,NORM,1,OK,20410,19870,3984,0,72,0000,0"), &g)); // 13
 }
 
 static void test_ohms_to_field() {

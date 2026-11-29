@@ -1,4 +1,5 @@
-// IMD board firmware (STM32G031K8, HV side). Pin map: DESIGN_NOTES.md "MCU pin map".
+// IMD board firmware (STM32G0B1KB on the PCB, HV side). Pin map: DESIGN_NOTES.md "MCU pin map".
+// Also builds for a Nucleo-G031K8 (no CAN) and a Nucleo-G0B1RE (CAN) for bench tests.
 //
 // Loop: ADS1220 round-robin VBUS / VE / VKE (single-shot, 90 SPS) -> imd::Monitor -> R0 switches,
 // MHS PWM, OKHS / IMD_OK. The independent watchdog resets the MCU if the loop stalls; reset
@@ -8,9 +9,17 @@
 //   every 500 ms  "$IMD,..." status frame for the economizer (lib/imd_core/imd_proto.h)
 //   every 1 s     "# IMD ..." human status line (LOG OFF to silence it)
 //   replies       plain text
+// CAN (FDCAN1 PB8/PB9 through the ISO1042, G0B1 only): Bender iso165C-compatible messages
+//   (lib/imd_core/imd_iso165.h), 500 kbit/s by default.
 // Commands, one per line:
 //   LOG ON | LOG OFF  human status line on / off (frames are always sent)
-//   CFG [CONT1|CONT2 HIGH|LOW]  active level of the contactor inputs (stand-alone J2 wiring)
+//   CFG               show the settings
+//   CFG CONT1|CONT2 HIGH|LOW   active level of the contactor inputs (stand-alone J2 wiring)
+//   CFG ERR <n>/V | <n>k       error threshold (OKHS): ohms per volt of VBUS, or fixed kOhm
+//   CFG WARN <n>/V | <n>k      warning threshold (status only)
+//   CFG MEAN <1..20>           low cycles in a row before the error / warning trips
+//   CFG CAN OFF|250|500        CAN bit rate (kbit/s) or off
+//   CFG CAN DETAIL ON|OFF      extra 0x38 frame (Rp, Rn, VBUS, diag)
 //   CAL               show the stored calibration
 //   CAL GAIN <volts>  E and KE tied to HV+, <volts> = HV+ to HV- read on a meter
 //   CAL BRIDGE <ohms> known resistor from HV+ to the floating E/KE node (k / M suffix allowed)
@@ -24,9 +33,17 @@
 #include <string.h>
 #include <EEPROM.h>   // STM32duino flash emulation; the buffered API below avoids one erase per byte
 #include "ads1220.h"
+#include "can_bus.h"
 #include "imd_cal.h"
+#include "imd_iso165.h"
 #include "imd_monitor.h"
 #include "imd_proto.h"
+
+#if defined(FDCAN1)
+#define IMD_HAS_CAN 1
+#else
+#define IMD_HAS_CAN 0
+#endif
 
 namespace pins {
 constexpr uint32_t VISO_MON = PA0;
@@ -36,12 +53,15 @@ constexpr uint32_t MHS = PA8;  // TIM1_CH1
 constexpr uint32_t OKHS = PA11, IMD_OK = PA12;
 constexpr uint32_t CONT1 = PB4, CONT2 = PB5, INHIBIT = PB6;
 constexpr uint32_t LED_HB = PB7;
+// CAN_RX = PB8, CAN_TX = PB9 (FDCAN1, AF3) - set up in can_bus.cpp
 }  // namespace pins
 
 // Sense divider: 4 x 1.2 MOhm over 18 kOhm (all three channels identical; calibration trims it).
 constexpr float kDivGain = (4.8e6f + 18.0e3f) / 18.0e3f;
 constexpr uint32_t kAdcTimeoutMs = 50;      // 90 SPS single-shot is ~11 ms
 constexpr uint32_t kMhsTickHz = 100000;     // PWM timer tick: 10 Hz = 10000 ticks (16-bit OK)
+constexpr uint32_t kAvddPeriodMs = 10000;   // ADC supply check interval
+constexpr float kAvddMin = 3.0f, kAvddMax = 3.6f;   // LP5907 3.3 V
 
 enum class Mode : uint8_t { Run, CalGain, CalBridge };
 
@@ -54,6 +74,15 @@ static Mode mode = Mode::Run;
 static HardwareTimer* mhsTimer = nullptr;
 static imd::PwmCmd mhsNow;
 static bool adcOk = false;
+static bool adcFaultSeen = false;   // last sample set failed (cleared by the next good one)
+static bool avddBad = false;
+static float avddV = 0.0f;
+static bool wdtReset = false;       // the last reset came from the watchdog
+static bool settingsBad = false;    // stored settings record was corrupt
+static bool inhibitIn = false;      // INHIBIT input level (for the CAN status)
+#if IMD_HAS_CAN
+static iso165::Server isoSrv;
+#endif
 
 // ---------------------------------------------------------------- outputs
 
@@ -96,7 +125,8 @@ static void setOk(bool ok) {
   digitalWrite(pins::IMD_OK, ok ? HIGH : LOW);
 }
 
-// ---------------------------------------------------------------- calibration storage (flash)
+// ---------------------------------------------------------------- flash storage
+// One 2 kB page (EEPROM emulation): calibration at offset 0, settings at offset 64.
 
 static void loadCal() {
   eeprom_buffer_fill();
@@ -111,39 +141,98 @@ static void saveCal() {
   eeprom_buffer_flush();   // one page erase + write (~tens of ms, well inside the watchdog)
 }
 
-static void restartMonitor() { monitor = imd::Monitor(imd::applyCal(imd::Config(), cal)); }
-
-// Stand-alone input polarity, stored in the same flash page as the calibration (offset 64).
-// CONT1/CONT2 can be inverted for a low-side VCU output (pulled up to 12 V externally: low = on).
-// INHIBIT is deliberately not invertible: inverted and left unwired it would stop all measuring.
-// Stacked on the economizer both must stay "high" (the economizer drives active-high).
-struct InputCfg {
-  uint32_t magic = 0x49444D49;   // "IMDI"
-  uint8_t invert = 0;            // bit 0 CONT1, bit 1 CONT2
-  uint8_t pad[3] = {0, 0, 0};
+// User settings. CONT1/CONT2 can be inverted for a low-side VCU output (pulled up to 12 V
+// externally: low = on). INHIBIT is deliberately not invertible: inverted and left unwired it
+// would stop all measuring. Stacked on the economizer both must stay "high".
+struct Settings {
+  static constexpr uint32_t kMagic = 0x53444D49;  // "IMDS"
+  uint32_t magic = kMagic;
+  uint8_t invert = 0;          // bit 0 CONT1, bit 1 CONT2
+  uint8_t canKbps = 0;         // 0 off, 1 = 250, 2 = 500
+  uint8_t canDetail = 0;       // 0x38 frame on / off
+  uint8_t mean = 2;            // trip cycles
+  uint16_t errOhmPerV = 100, warnOhmPerV = 500;
+  uint16_t errK = 0, warnK = 0;   // fixed thresholds in kOhm; 0 = use the ohm-per-volt values
   uint32_t crc = 0;
 };
-static InputCfg inCfg;
-constexpr uint32_t kInCfgOffset = 64;
-static_assert(sizeof(imd::Calibration) <= kInCfgOffset, "calibration record overlaps the input settings");
+static Settings set;
+constexpr uint32_t kSetOffset = 64;
+static_assert(sizeof(imd::Calibration) <= kSetOffset, "calibration record overlaps the settings");
 
-static void loadInCfg() {
-  uint8_t* p = reinterpret_cast<uint8_t*>(&inCfg);
-  for (uint32_t i = 0; i < sizeof inCfg; i++) p[i] = eeprom_buffered_read_byte(kInCfgOffset + i);   // after loadCal's fill
-  if (inCfg.magic != 0x49444D49 || inCfg.crc != imd::crc32(&inCfg, offsetof(InputCfg, crc)) || inCfg.invert > 3)
-    inCfg = InputCfg();
+static Settings defaultSettings() {
+  Settings s;
+  s.canKbps = IMD_HAS_CAN ? 2 : 0;
+  return s;
 }
 
-static void saveInCfg() {
-  inCfg.crc = imd::crc32(&inCfg, offsetof(InputCfg, crc));
-  const uint8_t* p = reinterpret_cast<const uint8_t*>(&inCfg);
-  for (uint32_t i = 0; i < sizeof inCfg; i++) eeprom_buffered_write_byte(kInCfgOffset + i, p[i]);
+static bool settingsSane(const Settings& s) {
+  return s.invert <= 3 && s.canKbps <= 2 && s.canDetail <= 1 && s.mean >= 1 && s.mean <= 20 &&
+         s.errOhmPerV >= 50 && s.errOhmPerV <= 2000 && s.warnOhmPerV >= 50 && s.warnOhmPerV <= 5000 &&
+         (s.errK == 0 || (s.errK >= 30 && s.errK <= 1000)) &&
+         (s.warnK == 0 || (s.warnK >= 40 && s.warnK <= 2000));
+}
+
+static void loadSettings() {
+  uint8_t raw[sizeof(Settings)];
+  for (uint32_t i = 0; i < sizeof raw; i++) raw[i] = eeprom_buffered_read_byte(kSetOffset + i);   // after loadCal's fill
+  Settings s;
+  memcpy(&s, raw, sizeof s);
+  if (s.magic == Settings::kMagic && s.crc == imd::crc32(&s, offsetof(Settings, crc)) && settingsSane(s)) {
+    set = s;
+    return;
+  }
+  set = defaultSettings();
+  // Firmware v1 record ("IMDI": magic, invert, 3 pad, crc): keep the input polarity.
+  uint32_t magic, crc;
+  memcpy(&magic, raw, 4);
+  memcpy(&crc, raw + 8, 4);
+  if (magic == 0x49444D49 && crc == imd::crc32(raw, 8) && raw[4] <= 3) {
+    set.invert = raw[4];
+    return;
+  }
+  // Anything other than an erased page means the record was damaged.
+  settingsBad = magic != 0xFFFFFFFFu;
+}
+
+static void saveSettings() {
+  set.crc = imd::crc32(&set, offsetof(Settings, crc));
+  const uint8_t* p = reinterpret_cast<const uint8_t*>(&set);
+  for (uint32_t i = 0; i < sizeof set; i++) eeprom_buffered_write_byte(kSetOffset + i, p[i]);
   eeprom_buffer_flush();
+  settingsBad = false;
 }
 
-static void showInCfg() {
-  Serial.printf("CFG CONT1=%s CONT2=%s INHIBIT=HIGH (active level)\n",
-                (inCfg.invert & 1) ? "LOW" : "HIGH", (inCfg.invert & 2) ? "LOW" : "HIGH");
+static imd::Config buildConfig() {
+  imd::Config c = imd::applyCal(imd::Config(), cal);
+  c.responseOhmPerV = set.errOhmPerV;
+  c.warnOhmPerV = set.warnOhmPerV;
+  c.errAbsOhm = set.errK * 1000.0f;
+  c.warnAbsOhm = set.warnK * 1000.0f;
+  c.tripCycles = set.mean;
+  return c;
+}
+
+static void restartMonitor() { monitor = imd::Monitor(buildConfig()); }
+static void applySettings() { monitor.setConfig(buildConfig()); }   // keeps the measurement
+
+static uint32_t canBitrate() { return set.canKbps == 1 ? 250000 : set.canKbps == 2 ? 500000 : 0; }
+
+static void startCan() {
+#if IMD_HAS_CAN
+  canbus::end();
+  if (set.canKbps && !canbus::begin(canBitrate(), iso165::kIdRequest))
+    Serial.println("CAN start FAILED (clock / bit rate)");
+#endif
+}
+
+static void showSettings() {
+  char e[12], w[12];
+  if (set.errK) snprintf(e, sizeof e, "%uk", set.errK); else snprintf(e, sizeof e, "%u/V", set.errOhmPerV);
+  if (set.warnK) snprintf(w, sizeof w, "%uk", set.warnK); else snprintf(w, sizeof w, "%u/V", set.warnOhmPerV);
+  Serial.printf("CFG CONT1=%s CONT2=%s INHIBIT=HIGH ERR=%s WARN=%s MEAN=%u CAN=%s DETAIL=%s%s\n",
+                (set.invert & 1) ? "LOW" : "HIGH", (set.invert & 2) ? "LOW" : "HIGH", e, w, set.mean,
+                !IMD_HAS_CAN ? "n/a" : set.canKbps == 1 ? "250" : set.canKbps == 2 ? "500" : "OFF",
+                set.canDetail ? "ON" : "OFF", settingsBad ? " (stored settings were corrupt: defaults)" : "");
 }
 
 // ---------------------------------------------------------------- serial helpers (integer printf only)
@@ -209,26 +298,73 @@ static float parseOhms(const char* s) {
   return v;
 }
 
+// "CFG ERR 100/V" or "CFG ERR 250k". Returns false on a bad value.
+static bool parseThreshold(const char* a, bool warn) {
+  const float v = parseNum(&a);
+  const uint32_t n = (uint32_t)(v + 0.5f);
+  if (a[0] == '/' && (a[1] == 'V' || a[1] == 'v') && !a[2]) {
+    if (warn ? (n < 50 || n > 5000) : (n < 50 || n > 2000)) return false;
+    (warn ? set.warnOhmPerV : set.errOhmPerV) = (uint16_t)n;
+    (warn ? set.warnK : set.errK) = 0;
+    return true;
+  }
+  if ((a[0] == 'k' || a[0] == 'K') && !a[1]) {
+    if (warn ? (n < iso165::kWrnThrMin || n > iso165::kWrnThrMax)
+             : (n < iso165::kErrThrMin || n > iso165::kErrThrMax))
+      return false;
+    (warn ? set.warnK : set.errK) = (uint16_t)n;
+    return true;
+  }
+  return false;
+}
+
+static void cfgCommand(const char* line) {
+  const char* a = line + 3;
+  while (*a == ' ') a++;
+  bool ok = true, can = false;
+  if (!*a) {
+    showSettings();
+    return;
+  } else if (!strncmp(a, "CONT1 ", 6) || !strncmp(a, "CONT2 ", 6)) {
+    const uint8_t bit = a[4] == '1' ? 1 : 2;
+    if (!strcmp(a + 6, "LOW")) set.invert |= bit;
+    else if (!strcmp(a + 6, "HIGH")) set.invert &= (uint8_t)~bit;
+    else ok = false;
+  } else if (!strncmp(a, "ERR ", 4)) {
+    ok = parseThreshold(a + 4, false);
+  } else if (!strncmp(a, "WARN ", 5)) {
+    ok = parseThreshold(a + 5, true);
+  } else if (!strncmp(a, "MEAN ", 5)) {
+    const char* q = a + 5;
+    const uint32_t n = (uint32_t)parseNum(&q);
+    ok = !*q && n >= 1 && n <= 20;
+    if (ok) set.mean = (uint8_t)n;
+  } else if (!strcmp(a, "CAN DETAIL ON") || !strcmp(a, "CAN DETAIL OFF")) {
+    set.canDetail = a[12] == 'N';
+  } else if (!strcmp(a, "CAN OFF") || !strcmp(a, "CAN 250") || !strcmp(a, "CAN 500")) {
+    set.canKbps = a[4] == 'O' ? 0 : a[4] == '2' ? 1 : 2;
+    can = true;
+  } else {
+    ok = false;
+  }
+  if (!ok) {
+    Serial.println("? CFG | CFG CONT1|CONT2 HIGH|LOW | CFG ERR|WARN <n>/V|<n>k | CFG MEAN <1-20> | "
+                   "CFG CAN OFF|250|500 | CFG CAN DETAIL ON|OFF");
+    return;
+  }
+  saveSettings();
+  applySettings();
+  if (can) startCan();
+  showSettings();
+}
+
 static void command(char* line) {
   // Upper-case the command words only; the argument keeps its case ("k" vs "M" suffix).
   for (char* c = line; *c && !(*c >= '0' && *c <= '9'); c++)
     if (*c >= 'a' && *c <= 'z') *c = (char)(*c - 'a' + 'A');
   char* arg = strchr(line, ' ');
   if (!strncmp(line, "CFG", 3)) {
-    const bool c1 = !strncmp(line, "CFG CONT1 ", 10), c2 = !strncmp(line, "CFG CONT2 ", 10);
-    if (c1 || c2) {
-      const char* lvl = line + 10;
-      const uint8_t bit = c1 ? 1 : 2;
-      if (!strcmp(lvl, "LOW")) inCfg.invert |= bit;
-      else if (!strcmp(lvl, "HIGH")) inCfg.invert &= (uint8_t)~bit;
-      else { Serial.println("? CFG CONT1|CONT2 HIGH|LOW"); return; }
-      saveInCfg();
-      restartMonitor();
-    } else if (strcmp(line, "CFG") != 0) {
-      Serial.println("? CFG | CFG CONT1 HIGH|LOW | CFG CONT2 HIGH|LOW");
-      return;
-    }
-    showInCfg();
+    cfgCommand(line);
     return;
   }
   if (!strcmp(line, "LOG ON") || !strcmp(line, "LOG OFF")) {
@@ -290,7 +426,38 @@ static void pollSerial() {
   }
 }
 
-// ---------------------------------------------------------------- status frame (imd_proto.h)
+// ---------------------------------------------------------------- status: diag word, frame, CAN
+
+static bool canMeasOff() {
+#if IMD_HAS_CAN
+  return !isoSrv.measurementEnabled();
+#else
+  return false;
+#endif
+}
+
+static uint16_t diagWord() {
+  const imd::Status& s = monitor.status();
+  uint16_t d = 0;
+  if (!adcOk || adcFaultSeen) d |= imdproto::kDiagAdc;
+  if (avddBad) d |= imdproto::kDiagAdcSupply;
+  if (s.visoBad) d |= imdproto::kDiagViso;
+  if (s.noHv && !(d & (imdproto::kDiagAdc | imdproto::kDiagAdcSupply))) d |= imdproto::kDiagNoHv;
+  if (s.badCount > 0) d |= imdproto::kDiagBridge;
+  if (r0Interlock) d |= imdproto::kDiagInterlock;
+  if (s.earthCount > 0 || s.mode == imd::MhsMode::EarthFault) d |= imdproto::kDiagEarth;
+  if ((cal.flags & (imd::Calibration::kGain | imd::Calibration::kBridge)) !=
+      (imd::Calibration::kGain | imd::Calibration::kBridge))
+    d |= imdproto::kDiagNoCal;
+  if (s.stale) d |= imdproto::kDiagStale;
+  if (wdtReset) d |= imdproto::kDiagWdtReset;
+  if (settingsBad) d |= imdproto::kDiagSettings;
+#if IMD_HAS_CAN
+  if (set.canKbps && (!canbus::available() || canbus::faulty())) d |= imdproto::kDiagCan;
+#endif
+  if (canMeasOff()) d |= imdproto::kDiagMeasOff;
+  return d;
+}
 
 static imdproto::Mode protoMode(imd::MhsMode m) {
   switch (m) {
@@ -333,10 +500,86 @@ static void sendFrame() {
             (s.phase == imd::Phase::Inhibited ? imdproto::kInhibited : 0) |
             ((cal.flags & imd::Calibration::kGain) ? imdproto::kCalGain : 0) |
             ((cal.flags & imd::Calibration::kBridge) ? imdproto::kCalBridge : 0) |
-            (s.haveResult ? imdproto::kHaveResult : 0);
+            (s.haveResult ? imdproto::kHaveResult : 0) |
+            (s.haveResult && s.insWarn ? imdproto::kWarning : 0);
+  f.diag = diagWord();
   char buf[imdproto::kMaxLine];
   if (imdproto::format(f, buf, sizeof buf)) Serial.write(buf);
 }
+
+#if IMD_HAS_CAN
+static iso165::Snapshot snapshot() {
+  const imd::Status& s = monitor.status();
+  const imd::Config& c = monitor.config();
+  iso165::Snapshot n;
+  n.haveResult = s.haveResult;
+  n.stale = s.stale;
+  n.insFault = !s.insOk;
+  n.insWarn = s.insWarn;
+  n.earthFault = s.mode == imd::MhsMode::EarthFault;
+  n.systemFailure = r0Interlock || !adcOk || adcFaultSeen || avddBad ||
+                    (s.mode == imd::MhsMode::DeviceError && !s.noHv);
+  n.calibrating = mode != Mode::Run;
+  n.firstCycle = s.cycles == 0;
+  n.inhibited = inhibitIn;
+  n.riso = s.riso;
+  n.rp = s.rp;
+  n.rn = s.rn;
+  n.vbus = s.vbus;
+  n.cycles = s.cycles;
+  n.diag = diagWord();
+  n.errThrOhm = c.errThreshold(s.vbus);
+  n.warnThrOhm = c.warnThreshold(s.vbus);
+  n.mean = c.tripCycles;
+  return n;
+}
+
+static void serviceCan() {
+  const uint32_t now = millis();
+  canbus::poll(now);
+  if (!canbus::available()) return;
+
+  uint16_t id;
+  uint8_t d[8], len;
+  for (uint8_t i = 0; i < 4 && canbus::receive(&id, d, &len); i++) {
+    if (id != iso165::kIdRequest) continue;
+    iso165::Settings cs;
+    cs.errThrK = set.errK;
+    cs.warnThrK = set.warnK;
+    cs.mean = set.mean;
+    const iso165::Frame r = isoSrv.handle(d, len, snapshot(), &cs);
+    canbus::send(r.id, r.data, r.len);
+    if (isoSrv.takeSettingsChanged() &&
+        (cs.errThrK != set.errK || cs.warnThrK != set.warnK || cs.mean != set.mean)) {
+      // Saved only when a value really changes, so a node that repeats its settings at every
+      // start-up does not wear the flash page.
+      set.errK = cs.errThrK;
+      set.warnK = cs.warnThrK;
+      set.mean = cs.mean;
+      saveSettings();
+      applySettings();
+    }
+    if (isoSrv.takeReset()) {
+      const uint32_t t0 = millis();
+      while (millis() - t0 < 20) {}   // let the response go out
+      NVIC_SystemReset();
+    }
+    isoSrv.takeSelfTest();   // acknowledged and counted only; see imd_iso165.h
+  }
+
+  static uint32_t tInfo = 0;
+  if (now - tInfo >= 1000) {
+    tInfo = now;
+    const iso165::Snapshot s = snapshot();
+    const iso165::Frame f = isoSrv.info(s);
+    canbus::send(f.id, f.data, f.len);
+    if (set.canDetail) {
+      const iso165::Frame g = isoSrv.detail(s);
+      canbus::send(g.id, g.data, g.len);
+    }
+  }
+}
+#endif
 
 // ---------------------------------------------------------------- setup / loop
 
@@ -365,18 +608,21 @@ void setup() {
   mhsTimer->setCaptureCompare(1, 0, TICK_COMPARE_FORMAT);
   mhsTimer->resume();
 
+  wdtReset = IWatchdog.isReset(true);
   Serial.begin(115200);
   loadCal();
-  loadInCfg();
+  loadSettings();
   restartMonitor();
   SPI.setMOSI(pins::ADC_MOSI);
   SPI.setMISO(pins::ADC_MISO);
   SPI.setSCLK(pins::ADC_SCK);
   SPI.begin();
   adcOk = adc.begin();
-  Serial.printf("IMD fw start, ADS1220 %s\n", adcOk ? "ok" : "NOT RESPONDING");
+  Serial.printf("IMD fw %u.%u start%s, ADS1220 %s\n", iso165::kFwMajor, iso165::kFwMinor,
+                wdtReset ? " after WATCHDOG reset" : "", adcOk ? "ok" : "NOT RESPONDING");
   showCal();
-  showInCfg();
+  showSettings();
+  startCan();
 
   IWatchdog.begin(1000000);  // 1 s
 }
@@ -384,48 +630,72 @@ void setup() {
 void loop() {
   IWatchdog.reload();
   pollSerial();
+#if IMD_HAS_CAN
+  serviceCan();
+#endif
 
   // ---- ADC round robin: one sample set = VBUS, VE, VKE, VBUS (~45 ms). VBUS is read before and
   // after the chassis channels: their mean is VBUS at the moment of VE/VKE, and their difference
-  // tells the monitor that the pack voltage moved during the set.
+  // tells the monitor that the pack voltage moved during the set. Every 10 s one extra conversion
+  // between sets checks the ADC's own supply against its internal reference.
   static const Ads1220::Channel order[4] = {Ads1220::AIN0, Ads1220::AIN1, Ads1220::AIN2, Ads1220::AIN0};
   static float v[4];
   static uint8_t idx = 0;
-  static bool busy = false;
-  static uint32_t tStart = 0;
+  static bool busy = false, avddBusy = false;
+  static uint32_t tStart = 0, tAvdd = 0, tRetry = 0;
   bool setDone = false;
   bool adcFault = !adcOk;
 
+  if (!adcOk && millis() - tRetry >= 5000) {   // try to bring a dead ADC back
+    tRetry = millis();
+    adcOk = adc.begin();
+    busy = avddBusy = false;
+    idx = 0;
+  }
   if (adcOk) {
     if (!busy) {
-      adc.start(order[idx]);
+      avddBusy = idx == 0 && millis() - tAvdd >= kAvddPeriodMs;
+      adc.start(avddBusy ? Ads1220::AVDD_MON : order[idx]);
       tStart = millis();
       busy = true;
     } else if (adc.ready()) {
-      v[idx] = adc.readVolts() * kDivGain;
+      const float x = adc.readVolts();
       busy = false;
-      if (++idx == 4) {
-        idx = 0;
-        setDone = true;
+      if (avddBusy) {
+        avddBusy = false;
+        tAvdd = millis();
+        avddV = x * 4.0f;
+        avddBad = avddV < kAvddMin || avddV > kAvddMax;
+      } else {
+        v[idx] = x * kDivGain;
+        if (++idx == 4) {
+          idx = 0;
+          setDone = true;
+          adcFaultSeen = false;
+        }
       }
     } else if (millis() - tStart > kAdcTimeoutMs) {
-      busy = false;
+      busy = avddBusy = false;
       idx = 0;
       adcFault = true;
+      adcFaultSeen = true;
     }
   }
 
   if (setDone || adcFault) {
     imd::Inputs in;
     const float vbusRaw = 0.5f * (v[0] + v[3]);
-    in.vbus = adcFault ? 0.0f : vbusRaw * cal.gVbus;  // vbus 0 -> device error inside the monitor
+    // The monitor sees VBUS 0 for an ADC fault or a bad ADC supply -> device error.
+    in.vbus = (adcFault || avddBad) ? 0.0f : vbusRaw * cal.gVbus;
     in.vbusDelta = fabsf(v[3] - v[0]) * cal.gVbus;
     in.ve = v[1] * cal.gVe;
     in.vke = v[2] * cal.gVke;
     in.viso = readViso();
-    in.cont1 = digitalRead(pins::CONT1) ^ (inCfg.invert & 1);
-    in.cont2 = digitalRead(pins::CONT2) ^ ((inCfg.invert >> 1) & 1);
-    in.inhibit = digitalRead(pins::INHIBIT);
+    in.cont1 = digitalRead(pins::CONT1) ^ (set.invert & 1);
+    in.cont2 = digitalRead(pins::CONT2) ^ ((set.invert >> 1) & 1);
+    inhibitIn = digitalRead(pins::INHIBIT);
+    // Measurement switched off over CAN acts exactly like the INHIBIT input.
+    in.inhibit = inhibitIn || canMeasOff();
 
     if (mode == Mode::Run) {
       const imd::Outputs out = monitor.step(millis(), in);
@@ -479,15 +749,15 @@ void loop() {
     const imd::Status& s = monitor.status();
     // state: ok | DEGRADED (no valid reading for 60 s, last one held) | INTERLOCK
     const char* state = r0Interlock ? "INTERLOCK" : s.stale ? "DEGRADED" : "ok";
-    Serial.printf("# IMD mode=%s ok=%d state=%s age=%lus Rp=%s Rn=%s Vbus=%ld.%01ld fP=%ldppm fN=%ldppm scope=%s "
-                  "cyc=%lu settled=%d relaxed=%d restarts=%lu err=%u/%u cal=%s%s\n",
-                  imd::mhsModeName(s.mode), (int)(s.mode == imd::MhsMode::Normal && s.insOk && !r0Interlock),
+    Serial.printf("# IMD mode=%s ok=%d warn=%d state=%s age=%lus Rp=%s Rn=%s Vbus=%ld.%01ld fP=%ldppm fN=%ldppm "
+                  "scope=%s cyc=%lu settled=%d relaxed=%d restarts=%lu err=%u/%u avdd=%ldmV diag=%04X cal=%s%s\n",
+                  imd::mhsModeName(s.mode), (int)okDriven, (int)(s.haveResult && s.insWarn),
                   state, (unsigned long)(s.ageMs / 1000),
                   kohm(s.rp, bufP), kohm(s.rn, bufN), (long)s.vbus, labs((long)(s.vbus * 10.0f)) % 10,
                   (long)(s.fP * 1e6f), (long)(s.fN * 1e6f),
                   s.systemScope ? "system" : "pack", (unsigned long)s.cycles, (int)s.lastSettled,
                   (int)s.lastRelaxed, (unsigned long)s.transientRestarts,
-                  s.badCount, s.earthCount,
+                  s.badCount, s.earthCount, (long)(avddV * 1000.0f), diagWord(),
                   (cal.flags & imd::Calibration::kGain) ? "G" : "-",
                   (cal.flags & imd::Calibration::kBridge) ? "B" : "-");
   }

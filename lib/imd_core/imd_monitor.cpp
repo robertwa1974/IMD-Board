@@ -124,6 +124,8 @@ Outputs Monitor::step(uint32_t now, const Inputs& in) {
   // Hard device faults: no usable HV reference, or isolated supply out of range.
   const bool visoBad = in.viso < cfg_.visoMin || in.viso > cfg_.visoMax;
   const bool vbusLow = in.vbus < cfg_.minVbus;
+  st_.visoBad = visoBad;
+  st_.noHv = vbusLow;
   if (visoBad || vbusLow) {
     st_.mode = MhsMode::DeviceError;
     updateOutputs();
@@ -196,7 +198,7 @@ void Monitor::finishCycle(const Inputs& in, uint32_t now) {
     st_.ageMs = 0;
     st_.stale = false;
 
-    const float thr = cfg_.responseOhmPerV * in.vbus;
+    const float thr = cfg_.errThreshold(in.vbus);
     if (sst) st_.sstGood = st_.riso >= thr;
     if (st_.riso < thr) {
       if (st_.lowCount < 255) st_.lowCount++;
@@ -204,6 +206,14 @@ void Monitor::finishCycle(const Inputs& in, uint32_t now) {
     } else {
       st_.lowCount = 0;
       if (st_.riso >= thr * (1.0f + cfg_.hysteresis)) st_.insOk = true;
+    }
+    const float wthr = cfg_.warnThreshold(in.vbus);
+    if (st_.riso < wthr) {
+      if (st_.warnCount < 255) st_.warnCount++;
+      if (st_.warnCount >= cfg_.tripCycles || sst) st_.insWarn = true;
+    } else {
+      st_.warnCount = 0;
+      if (st_.riso >= wthr * (1.0f + cfg_.hysteresis)) st_.insWarn = false;
     }
   } else if (st_.badCount < 255) {
     st_.badCount++;

@@ -12,3 +12,5 @@ hw/imd.dsn
 hw/imd_placed.kicad_p*
 hw/imd_placed.kicad_dru
 hw/fab/gerbers/
+hw/drc.rpt
+hw/fr.log

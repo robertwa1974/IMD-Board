@@ -206,8 +206,9 @@ The same decoder reads the DIY IMD later, since outputs are IR155-compatible.
    LCSC numbers for the generic parts, then order.
 5. IMD firmware: FIRST PASS DONE (`src/imd/`, `lib/imd_core/`, see DESIGN_NOTES "Firmware").
    Host-tested against a simulated vehicle; not yet run on a Nucleo or the board.
-6. Optional later: CAN output (STM32G0B1 + isolated CAN) and a ZombieVerter firmware module that
-   treats an IMD fault as an opmode-blocking error; bus-side divider for weld detection.
+6. CAN: DONE (2026-11-29). STM32G0B1 + ISO1042, Bender iso165C-compatible messages on J2 pins 5/6
+   (DESIGN_NOTES "CAN"). Still optional: a ZombieVerter firmware module that treats an IMD fault as an
+   opmode-blocking error; bus-side divider for weld detection.
 
 ## 9. Caveats
 

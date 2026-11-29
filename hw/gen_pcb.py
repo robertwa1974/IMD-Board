@@ -75,14 +75,19 @@ PLACE = {
     "R19": (24.5, 32.8, 0), "D6": (24.5, 37.2, 0), "Q3": (30.5, 33.0, 90), "R16": (30.5, 36.5, 0),
     # ---- LV: stand-alone inputs (J2 pins 7-12): clamps and dividers right of the stacking header,
     # UART protection below it
-    "D9": (28.5, 47.2, 0), "D10": (28.5, 51.0, 0), "D11": (28.5, 54.8, 0),
-    "R52": (32.8, 46.6, 90), "R53": (32.8, 50.0, 90), "R54": (32.8, 53.4, 90),
-    "R55": (32.8, 56.8, 90), "R56": (32.8, 60.2, 90), "R57": (32.8, 63.6, 90),
+    "D9": (28.0, 48.2, 0), "D10": (28.0, 52.0, 0), "D11": (28.0, 55.8, 0),
+    "R52": (31.95, 50.3, 0), "R53": (31.95, 52.1, 0), "R54": (31.95, 53.9, 0),
+    "R55": (31.95, 55.7, 0), "R56": (31.95, 57.5, 0), "R57": (31.95, 59.3, 0),
     "U11": (14.0, 61.5, 0), "R58": (19.0, 60.6, 0), "R59": (19.0, 62.6, 0),
     # ---- barrier
     "U3": (BARRIER_X, 14.5, 0),      # UCC12050: primary (pins 1-8) left = LV
     "U4": (BARRIER_X, 27.0, 180),    # ISO7763F: side 1 (HV) to the right
     "U5": (BARRIER_X, 37.5, 180),    # ISO7721: side 1 (HV) to the right
+    "U12": (BARRIER_X, 44.6, 180),   # ISO1042 CAN: side 1 (HV) to the right
+    "C32": (46.4, 46.6, 90),         # VCC1 (HV)
+    "C33": (31.5, 48.7, 0), "C34": (29.4, 45.2, 0),   # VCC2 (LV): 100n next to pin 8, 1u bulk
+    # ---- LV: CAN bus protection / termination, bottom strip (J2 pins 5/6)
+    "D12": (23.5, 59.5, 0), "R60": (29.0, 61.2, 0), "JP1": (29.0, 63.6, 0),
     # ---- HV zone A (x 43..63): supply, MCU, ADC, sense low ends
     "C12": (46.4, 11.5, 90), "C13": (46.4, 15.5, 90), "C14": (46.4, 23.0, 90), "C16": (46.4, 34.0, 90),
     "U6": (51, 11.0, 0), "C18": (51, 14.6, 0), "C19": (55.5, 11.0, 90),
@@ -481,10 +486,10 @@ def place():
             fp.Reference().SetVisible(False)
         fp.Value().SetVisible(False)
     outline(board)
-    for ref in ("U3", "U4", "U5"):
+    for ref in ("U3", "U4", "U5", "U12"):
         fp = board.FindFootprintByReference(ref)
         c = fp.GetPosition()
-        h = 7.0 if ref != "U5" else 3.0
+        h = 7.0 if ref not in ("U5", "U12") else 3.0
         slot(board, pcbnew.ToMM(c.x), pcbnew.ToMM(c.y) - h / 2, pcbnew.ToMM(c.y) + h / 2)
     strip_unused_pad(board, "J3", 2)
     hole_keepouts(board)
@@ -588,7 +593,7 @@ def finish():
     hv_bot = [(HV_MIN_X, d + e), (x1 + e, d + e), (x1 + e, e), (W - e, e), (W - e, H - e), (HV_MIN_X, H - e)]
     gnd, gndhv = board.FindNet("GND"), board.FindNet("GND_HV")
     # Solid pour connection where thermal spokes are starved by neighbouring tracks.
-    solid = {"J1": ("2", "4", "8"), "J2": ("2",)}
+    solid = {"J1": ("2", "4", "8"), "J2": ("2",), "J5": ("5",)}
     for fp in board.GetFootprints():
         for p in fp.Pads():
             if p.GetNumber() in solid.get(fp.GetReference(), ()):

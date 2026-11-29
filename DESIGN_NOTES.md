@@ -17,18 +17,18 @@ kicad-cli sch export pdf -o imd_schematic.pdf imd.kicad_sch
 Same scripts and conventions as the economizer repo. `design.py` also refuses any non-barrier part
 that touches both the LV and HV domains.
 
-State at writing: 131 symbols, 91 nets, netlist matches design.py, ERC 0 violations.
+State at writing (2026-11-29, CAN added): 141 symbols, 90 nets, netlist matches design.py, ERC 0 violations.
 
 ## Domains
 
 | Domain | Reference | Contents |
 |---|---|---|
 | LV | GND (chassis, via the 12 V system) | Stack header, stand-alone connector, buck, 3.3 V LDO, MHS/OKHS drivers, isolator side 2 |
-| HV | GND_HV = HV- terminal | UCC12050 secondary, LP5907, STM32G031, ADS1220, sense dividers, TPSI2140 primaries |
+| HV | GND_HV = HV- terminal | UCC12050 secondary, LP5907, STM32G0B1, ADS1220, sense dividers, TPSI2140 primaries, isolator side 1 |
 | E/KE | chassis (separate wires) | Reaches the HV domain only through MOhm strings and the R0 switches |
 
-Barrier parts: U3 UCC12050 (power), U4 ISO7763F, U5 ISO7721, and the two TPSI2140 (switch side vs
-primary side). All have >= 8 mm creepage across the body.
+Barrier parts: U3 UCC12050 (power), U4 ISO7763F, U5 ISO7721, U12 ISO1042 (CAN), and the two TPSI2140
+(switch side vs primary side). All have >= 8 mm creepage across the body.
 
 ## Changes from HANDOFF.md
 
@@ -85,8 +85,14 @@ E carries the R0 switches; KE only has its own divider. Both should read the sam
 ### Device self-tests (firmware)
 - R0 switch stuck open: VE does not move between phases -> device error (40 Hz).
 - R0 switch stuck closed: both phases give the same ratio -> device error.
-- VISO monitor (PA0, VISO/2), ADS1220 internal (AVDD-AVSS)/4 and reference monitors.
-- HV- tap open: the HV domain floats, VBUS reads ~0 -> undervoltage / device error.
+- VISO monitor (PA0, VISO/2): outside 4.5-5.6 V -> device error.
+- ADS1220: registers read back at start (retried every 5 s if dead), conversion timeout, and every
+  10 s its own AVDD measured against its internal reference ((AVDD-AVSS)/4 monitor): outside
+  3.0-3.6 V means the LDO or the reference is wrong -> device error.
+- HV- tap open: the HV domain floats, VBUS reads ~0 -> device error.
+- A watchdog reset is reported at start-up (not a fault by itself, but it should never happen).
+All of these are bits of the diagnostic word in the UART frame and on CAN (section "UART protocol",
+`Diag` in `imd_proto.h`), so a device error says why.
 
 ## Barrier and supplies
 
@@ -102,6 +108,10 @@ E carries the R0 switches; KE only has its own divider. Both should read the sam
   F suffix = outputs default LOW when the other side is dead, so a dead HV side gives MHS = no
   signal, OKHS = low, IMD_OK = low. 1500 Vrms / 2121 VDC working.
 - **ISO7721** (U5, non-F so the UART idles high): channel A LV->HV (RX), channel B HV->LV (TX).
+- **ISO1042DWVR** (U12, isolated CAN transceiver, reinforced; the ISO1042**B** is the basic-isolation
+  version, do not substitute): side 1 (VCC1 3V3_HV, TXD/RXD to PB9/PB8) on the HV side, side 2
+  (VCC2 5V_LV) on the LV side. The vehicle CAN sees an ordinary chassis-referenced node and the HV
+  domain stays floating. TXD has an internal pull-up: the bus stays recessive while the MCU resets.
 - **LMR14206** buck 12 V -> 5 V, values from datasheet Fig. 10: 15 uH, 0.15 uF CBOOT, SS16 catch diode;
   feedback 5.6 k / 1 k (5.05 V, JLCPCB Basic parts instead of the datasheet's 5.62 k / 1.02 k). SHDN via 100 k from VLV (datasheet advice when it may exceed 42 V).
 - LV 3.3 V: AP2112K. HV 3.3 V: LP5907 (low noise for MCU + ADC).
@@ -113,8 +123,9 @@ Power budget (estimate, 12 V input):
 | UCC12050 no-load | 50 mA @ 5 V |
 | HV side (MCU ~3 mA, ADC 0.4 mA, isolators ~6 mA, one TPSI 9-11 mA, LED 1 mA) | ~20 mA @ 5 V -> ~40 mA input at ~50 % |
 | LV 3.3 V (isolator side 2, LED) | ~10 mA |
-| Buck output total | ~100 mA @ 5 V = 0.5 W |
-| From 12 V (85 % buck) + MHS/OKHS into 2.2 k loads | **~0.7 W, ~60 mA** |
+| ISO1042 bus side (5V_LV) | ~10 mA recessive, up to ~70 mA while sending dominant bits (~15 mA average at 2 frames/s) |
+| Buck output total | ~115 mA @ 5 V average, ~170 mA peak = 0.6-0.85 W |
+| From 12 V (85 % buck) + MHS/OKHS into 2.2 k loads | **~0.8 W, ~70 mA average** |
 
 Within the 1 W budget and the economizer's 0.2 A PTC.
 
@@ -125,7 +136,13 @@ Within the 1 W budget and the economizer's 0.2 A PTC.
 - BSS84 Vgs = -VLV x 10/32: -3.6 V at 11.6 V, -12 V at the 38 V TVS clamp (abs max +/-20 V).
 - Backfeed above VLV goes through the BSS84 body diode, limited by the 470 ohm.
 
-## MCU pin map (STM32G031K8T6, HV side)
+## MCU pin map (STM32G0B1KBT6, HV side)
+
+Rev A was drawn with the STM32G031K8; it became the STM32G0B1KBT6 (128 kB flash, FDCAN) for the CAN
+interface. In LQFP32 the two are pin-for-pin identical on every pin this board uses (checked against
+ST's open pin data, `STM32G0B1K(B-C-E)Tx.xml` vs `STM32G031K(4-6-8)Tx.xml`). **Order the KBT6, not the
+KBT6N**: the "N" parts have an alternative pinout (pin 17 and pins 20, 26-29 differ). KiCad 10 has no
+G0B1 LQFP32 symbol, so `gen_lib.py` makes one from the pin data.
 
 | Pin | Port | Net | Function |
 |---|---|---|---|
@@ -139,6 +156,7 @@ Within the 1 W budget and the economizer's 0.2 A PTC.
 | 22/23 | PA11/PA12 | OKHS_HV / IMD_OK_HV | GPIO |
 | 28-30 | PB4/5/6 | CONT1/CONT2/INHIBIT_HV | inputs |
 | 31 | PB7 | LED_HB | heartbeat |
+| 32/1 | PB8/PB9 | CAN_RX_HV / CAN_TX_HV | FDCAN1 AF3, through the ISO1042 |
 | 24/25, 6 | PA13/PA14, NRST | SWD | J5, **HV-referenced** |
 
 ## Connectors
@@ -146,7 +164,7 @@ Within the 1 W budget and the economizer's 0.2 A PTC.
 | Ref | Part | Pins |
 |---|---|---|
 | J1 | 2x6 elevated male header | Matches economizer J4 (table in HANDOFF.md section 6) |
-| J2 | Micro-Fit 3.0 2x6 (43045-1200) | Stand-alone harness plug: 1 +12 V, 2/5/10 GND, 3 MHS, 4 OKHS, 6 spare, 7 CONT1, 8 CONT2, 9 INHIBIT (12 V level), 11 UART in, 12 UART out (3.3 V). 12 V is diode-ORed with J1, so both may be connected (section "Stand-alone use") |
+| J2 | Micro-Fit 3.0 2x6 (43045-1200) | Harness plug: 1 +12 V, 2/10 GND, 3 MHS, 4 OKHS, 5 CANL, 6 CANH, 7 CONT1, 8 CONT2, 9 INHIBIT (12 V level), 11 UART in, 12 UART out (3.3 V). CAN is only on J2: a stacked board that uses CAN takes just the CAN pair on J2. 12 V is diode-ORed with J1, so both may be connected (section "Stand-alone use") |
 | J3 | Micro-Fit 3.0 1x3 (600 V rated) | 1 HV+ (pack side, after the pack fuse), 3 HV-. Pin 2 unloaded, no copper |
 | J4 | Micro-Fit 3.0 1x2 | E, KE: two separate wires to chassis |
 | J5 | 1x5 2.54 mm | SWD (HV side) |
@@ -189,8 +207,12 @@ because its middle pin's copper is removed).
   the HV through-hole pins (J3 HV+, J4 E/KE) - 1 mm over the netclass minimum, for the hand-soldered
   joints and flux residue on the side facing the economizer. `gen_pcb.py finish` removes any router
   GND_HV track inside that margin (the bottom pour connects both ends anyway).
-  Measured (2026-11-26): bottom layer exactly 3.50 mm from the GND_HV pour at all three pins; top
-  layer 4.5-6.9 mm; E-KE 1.50 mm (rule 1.0 mm); no HV-net vias.
+  Measured (2026-11-26, again 2026-11-29 after adding CAN): bottom layer exactly 3.50 mm from the
+  GND_HV pour at all three pins; top layer 4.5-6.9 mm; E-KE 1.50 mm (rule 1.0 mm); no HV-net vias.
+- CAN: U12 (ISO1042) in the barrier column under U5, with its own milled slot; C32 (VCC1) on the HV
+  side, C33/C34 (VCC2) on the LV side. Bus protection in the bottom LV strip: D12 (SZNUP2105L, 24 V
+  CAN TVS), R60 120 ohm + JP1 (solder jumper, open by default) as switchable termination. The
+  divider column R52-R57 moved to a vertical stack (x 32) to make room.
 - HV tracks are hand-placed and locked in `gen_pcb.py` (`hv_routes`); the autorouter sees them as
   obstacles. The low end of each string gets a locked escape stub + via.
 - Pours: GND (LV) both layers in the LV region; GND_HV on the bottom across the whole HV domain and on
@@ -208,7 +230,9 @@ Before ordering:
 2. JLCPCB rotation check on the CPL preview (SOIC/TSSOP/TSOT orientations).
 3. Look at the 3D renders in `hw/fab/` and the routing in KiCad once yourself. Known compromise: one
    low-voltage divider trace (VKE_DIV) runs on top under the body of U9, 2.6 mm from its HV pad.
-4. Check stock on the day: UCC12050 (C504571) had only ~40-120 pieces.
+4. Check stock on the day: UCC12050 (C504571) had only ~40-120 pieces; also the STM32G0B1KBT6
+   (C5270165, make sure it is not the KBT6N) and the ISO1042DWVR (C2671714).
+5. JP1 (CAN termination) is bare copper: close it with solder only if the IMD is at an end of the bus.
 
 ## Firmware (first pass)
 
@@ -218,7 +242,11 @@ Before ordering:
 |---|---|
 | `imd_bridge` | Solve Rp/Rn from the settled chassis fraction f = Vn/Vbus of each phase; forward model; 3-point extrapolation |
 | `imd_mhs` | IR155-style MHS encoding: duty = 5 % + 108000 / (R[k] + 1200) |
-| `imd_monitor` | State machine: phase P / N, settle-or-timeout per phase, solve, fault priority, OKHS hysteresis |
+| `imd_monitor` | State machine: phase P / N, settle-or-timeout per phase, solve, fault priority, error / warning thresholds with hysteresis |
+| `imd_cal` | Calibration maths and storage format |
+| `imd_proto` | `$IMD` UART frame (format / strict parse), diagnostic bits |
+| `imd_iso165` | iso165C-compatible CAN messages: info frame, request / response handling (section "CAN") |
+| `src/imd/can_bus` | FDCAN1 classic CAN, polled, hardware filter on ID 0x22, bus-off recovery (G0B1 only) |
 | `src/imd/ads1220` | ADS1220 driver: single-shot, 90 SPS, PGA bypassed, internal 2.048 V ref (SBAS501D) |
 | `src/imd/main.cpp` | Sample sets VBUS, VE, VKE, VBUS (~45 ms), pins, TIM1 PWM on PA8, R0 interlock, watchdog, calibration commands, 1 Hz status line |
 
@@ -232,7 +260,15 @@ Behaviour:
 - Priority: earth fault (E/KE differ by > max(10 V, 5 % Vbus) at the end of phase P, 2 cycles) >
   device error (Vbus < 20 V, VISO outside 4.5-5.6 V, ADC timeout, or 3 unsolvable cycles, e.g. a dead
   R0 switch) > undervoltage (off by default) > normal.
-- OKHS drops when min(Rp, Rn) < 100 ohm/V x Vbus for 2 cycles; returns above 125 ohm/V.
+- **Error threshold** (OKHS / IMD_OK): min(Rp, Rn) < 100 ohm/V x Vbus for 2 cycles drops OKHS; it
+  returns above 125 ohm/V (25 % hysteresis). **Warning threshold**: 500 ohm/V, same filter and
+  hysteresis, status only (frame flag 80, CAN warning bit); it never touches OKHS and is never below
+  the error threshold. Both are settable, in ohm/V of the present VBUS or as a fixed kOhm value:
+  `CFG ERR 100/V`, `CFG ERR 250k`, `CFG WARN 500/V`, `CFG WARN 400k`; `CFG MEAN 3` sets the number of
+  low cycles in a row (1-20). Over CAN the iso165C commands set fixed kOhm values (error 30-1000k,
+  warning 40-2000k). Stored in flash; a change takes effect at the next cycle without restarting the
+  measurement. 100 ohm/V is the FMVSS 305 / ECE R100 minimum for DC circuits; 500 ohm/V is the
+  AC-circuit figure and a common early warning.
 - INHIBIT: both switches open, outputs hold the last state. Contactor change: cycle restarts,
   result labelled "pack" or "system".
 - **Pack-voltage transients** (acceleration, regen). Two effects skew the Vn/Vbus ratio: the chassis
@@ -252,20 +288,28 @@ Behaviour:
   both stay off and the board latches a device error (MHS 40 Hz, OKHS low) until reset. The state
   machine never requests it; this guards against a future bug.
 - Independent watchdog (1 s): a hung loop resets the MCU, which drives every output low.
-- Flash use ~50 kB, capped at 62 kB in `platformio.ini` (the last 2 kB page holds the calibration).
-  Integer-only printf and a hand-written number parser: newlib's float printf / strtof cost 10-20 kB.
+- Flash use ~63 kB of 126 kB on the G0B1 (the last 2 kB page holds calibration + settings). The
+  Nucleo-G031K8 bench build (no CAN) is ~54 kB of its 62 kB. Integer-only printf and a hand-written
+  number parser: newlib's float printf / strtof cost 10-20 kB.
+- PlatformIO envs: `imd` (the PCB, custom board file `boards/imd_g0b1kb.json`), `imd_nucleo_g0b1`
+  (bench with CAN), `imd_nucleo_g031` (bench, no CAN). Three STM32duino details are handled in
+  `platformio.ini`: the generic G0B1 variant puts Serial on PA0/PA1 (moved to USART2 PA2/PA3), its
+  EEPROM emulation would erase "bank 2" on the single-bank 128 kB part (forced to bank 1), and the
+  FDCAN HAL is off by default (switched on).
 
-Host tests (`pio test -e native`, 32 tests): bridge solve over a 6 x 6 grid of Rp/Rn, extrapolation, MHS
+Host tests (`pio test -e native`, 47 tests): bridge solve over a 6 x 6 grid of Rp/Rn, extrapolation, MHS
 encode -> IR155 decode round trip, and the state machine against a simulated vehicle (Y-cap,
 leakage, broken E or KE wire, dead switch, no HV, inhibit, contactor change, 1 uF Y-cap, +/-0.5 V
 noise, pack-voltage swings with the Y-cap step response: +/-3 % holds the reading and goes stale
 after 60 s, +/-0.6 % finishes in relaxed mode within 10 %), and both calibration steps (recovery of
 mis-built R0, Rdiv and channel gains; rejection of wrong wiring, a leaky bench chassis, bad Rcal and
-no HV). Checked that the tests catch a disabled earth check, a disabled OKHS trip and a disabled
-transient check.
+no HV), warning / absolute thresholds and a runtime threshold change, the UART frame, and the
+iso165C CAN layer (info frame, every get / set / control command, ranges, lock, measurement off,
+virtual relays, error frames). Checked that the tests catch a disabled earth check, a disabled OKHS
+trip and a disabled transient check.
 
-Not done yet: ADS1220 AVDD/reference self-monitor, MHS/OKHS behaviour verified against Bender
-D00376, bench run on a Nucleo-G031K8 (procedure: `BENCH_TEST.md`).
+Not done yet: MHS/OKHS behaviour verified against Bender D00376, bench run on a Nucleo (procedure:
+`BENCH_TEST.md`), CAN against a real VCU.
 
 ## UART protocol (IMD <-> economizer)
 
@@ -288,13 +332,13 @@ Frame (`lib/imd_core/imd_proto.h` is the definition; the economizer carries a co
 `lib/imd_proto/`, keep them identical and bump the version if the fields change):
 
 ```
-$IMD,<ver>,<seq>,<mode>,<ok>,<state>,<rp>,<rn>,<vbus>,<age>,<flags>*<cs>
-$IMD,1,42,NORM,1,OK,20410,19870,3984,0,72*6F
+$IMD,<ver>,<seq>,<mode>,<ok>,<state>,<rp>,<rn>,<vbus>,<age>,<flags>,<diag>*<cs>
+$IMD,2,42,NORM,1,OK,20410,19870,3984,0,72,0000*40
 ```
 
 | Field | Meaning |
 |---|---|
-| ver | 1 |
+| ver | 2 (v1 had no diag field; the parser still accepts v1 frames) |
 | seq | 0..255, +1 per frame (gaps = lost frames) |
 | mode | what MHS shows: OFF NORM UV SSTG SSTB DEV EARTH |
 | ok | OKHS / IMD_OK as driven, 0/1 |
@@ -302,18 +346,109 @@ $IMD,1,42,NORM,1,OK,20410,19870,3984,0,72*6F
 | rp, rn | kOhm, INF = no measurable leakage, - = no result yet |
 | vbus | 0.1 V |
 | age | s since the last valid measurement |
-| flags | hex: 01 system scope, 02 settled, 04 relaxed, 08 inhibited, 10 gain-cal, 20 bridge-cal, 40 has result |
+| flags | hex: 01 system scope, 02 settled, 04 relaxed, 08 inhibited, 10 gain-cal, 20 bridge-cal, 40 has result, 80 insulation warning |
+| diag | 4 hex digits, self-test bits below, 0000 = all good |
 | cs | XOR of the characters between `$` and `*`, 2 hex digits |
 
-The parser is strict (prefix, version, exactly 11 fields, codes, number ranges, checksum); host tests
+| diag bit | Meaning |
+|---|---|
+| 0001 | ADS1220 not responding / conversion timeout |
+| 0002 | ADC supply (AVDD vs internal reference) outside 3.0-3.6 V |
+| 0004 | isolated 5 V outside 4.5-5.6 V |
+| 0008 | no HV (VBUS < 20 V): HV off or HV tap lost |
+| 0010 | last cycle unsolvable (R0 switch or divider fault suspected) |
+| 0020 | R0 interlock latched |
+| 0040 | E / KE mismatch (chassis wire) |
+| 0080 | not fully calibrated (nominal values) |
+| 0100 | no valid measurement for 60 s (state DEG) |
+| 0200 | last reset was the watchdog |
+| 0400 | stored settings were corrupt, defaults in use |
+| 0800 | CAN bus-off / error-passive (or CAN failed to start) |
+| 1000 | measurement switched off over CAN |
+
+The parser is strict (prefix, version, exactly 12 fields - 11 for v1 -, codes, number ranges, checksum); host tests
 (`test/test_proto`) check every single-bit corruption of a frame is rejected, and that a valid
 checksum does not rescue a malformed field.
 
 To the IMD: one command per line (`LOG ON|OFF`, `CFG ...`, `CAL ...`). The economizer forwards them with
 `imd send <text>` and refuses `imd send CAL ...` unless both contactor channels are off.
 
-Economizer side (its firmware v3.1, `OPERATORS_MANUAL.md` section 8.5): `imd` shows the last frame,
-the 0.5 s status line ends with mode and Rp/Rn, `link=LOST` after 2 s without a valid frame.
+Economizer side (its firmware v3.2, `OPERATORS_MANUAL.md` section 8.5): `imd` shows the last frame
+including the warning flag and the diag word, the 0.5 s status line ends with mode and Rp/Rn,
+`link=LOST` after 2 s without a valid frame.
+
+## CAN (Bender iso165C-compatible)
+
+Everything else on the truck is on CAN, so the IMD speaks the Bender iso165C message set: a VCU that
+already supports an iso165C (or iso165C-1) should work unchanged. Definition and the list of what is
+and is not emulated: `lib/imd_core/imd_iso165.h`. Source for the message set: the Bender iso165C
+manual, cross-checked against the open-source TesLorean IsolationMonitorBender sketch.
+
+Hardware: FDCAN1 (PB8/PB9) -> ISO1042 across the barrier -> CANH/CANL on **J2 pins 6/5**, with a
+24 V CAN TVS and a 120 ohm termination behind solder jumper JP1 (open by default; close it only at a
+bus end). The bus side is powered from the board's own 5 V, referenced to vehicle ground.
+
+Default 500 kbit/s (iso165C-1; the iso165C is 250 k): `CFG CAN 250|500|OFF`. Classic CAN 2.0A,
+11-bit IDs, 87.5 % sample point.
+
+| ID | Direction | Content |
+|---|---|---|
+| 0x37 IMD_Info | IMD -> bus, 1 s, DLC 6 | R_ISO kOhm (LE, 50000 = 50 MOhm or more), IMC_STATUS, VIFC_STATUS |
+| 0x22 IMD_Request | bus -> IMD, DLC 5 | command, DW1, DW2 |
+| 0x23 IMD_Response | IMD -> bus, DLC 5 | command echoed + data, or 0xFF + error code + failed command |
+| 0x38 IMD_Detail | IMD -> bus, 1 s, DLC 8, **off by default** | Rp kOhm, Rn kOhm, VBUS 0.1 V, diag word (`CFG CAN DETAIL ON`) |
+
+Mapping:
+- R_ISO = min(Rp, Rn), the value the error threshold is tested against. Before the first result:
+  0 kOhm with "outdated" and "self test running" set.
+- IMC_STATUS: insulation fault (below the error threshold), chassis fault (E/KE), system failure
+  (device error other than "no HV", interlock, ADC), calibrating, self test (first cycle), insulation
+  warning.
+- VIFC_STATUS: measurement off (CAN, virtual relay, or the INHIBIT input), command error, R_ISO
+  outdated (no result yet, or no valid measurement for 60 s).
+- Get commands: status (STATUS_EXT from the diag word), R_ISO with fault side (HV+/HV-) and cycle
+  count, error / warning threshold (the value in force at the present VBUS), mean factor, HV1 voltage
+  (HV2 = 0), versions, test counter, manufacturer string ("DIY-IMD"), VIFC status, relay state, lock
+  mode, alive.
+- Set commands: error threshold 0x28, warning threshold 0x29, mean factor 0x2B (= trip cycles),
+  virtual HV relays 0xD2. Refused with error 1000 while locked (0xCA). Saved to flash only when a
+  value actually changes, so a VCU that repeats its settings at every start does not wear the flash.
+- Measurement off (0xCB) or opening a virtual relay: R0 switches open, last result held, exactly like
+  the INHIBIT input. The board has no real coupling relays (see "Insulation testing" below).
+- Self-test (0x21) is acknowledged and counted but interrupts nothing: the bridge checks itself every
+  cycle. Reset (0xC8) restarts the MCU (outputs "not OK" for the ~3 s speed-start cycle).
+
+CAN carries information and settings only: the hard-wired OKHS / IMD_OK path is unchanged. The only
+CAN inputs that affect it are a CAN-set error threshold (which OKHS then uses) and switching
+measurement off (OKHS holds its last state, as with INHIBIT).
+
+## Compared with a Bender iso165C
+
+| | iso165C (manual) | This board |
+|---|---|---|
+| Method | active, +/-40 V measurement pulses | passive switched-resistor bridge on the pack voltage |
+| Works with HV off / pack disconnected | yes | **no**: needs >= 20 V on J3 (device error below) |
+| Accuracy | +/-15 % | ~1 % after calibration in simulation; real board: to be measured |
+| Hysteresis | +25 % | +25 % |
+| Own loading on the bus | Ri 1.2 MOhm | 2.4 MOhm chassis to HV- permanently, plus 480 k to one rail during each phase |
+| Y-capacitance | up to 1 uF | tested in simulation to 1 uF (`maxPhaseMs` 4 s; raise for more) |
+| Response time | <= 20 s | one cycle 1-8 s depending on Y-cap, error after 2 cycles: typically 2-16 s |
+| First reading | ~3 s | ~1.2 s speed-start estimate, full reading after the first cycle |
+| Coupling relays (for insulation tests) | yes | no: unplug J3 |
+| Fault side (HV+ / HV-) | yes | yes (Rp and Rn separately) |
+
+## Insulation testing of the vehicle (megger / hi-pot)
+
+The board is permanently connected: 4.8 MOhm strings from HV+ and HV- (J3) and from chassis (J4) into
+the HV domain, and 2.4 MOhm between chassis and HV- at all times. An iso165C opens internal coupling
+relays for this; this board cannot (the CAN "relay" commands only stop measuring). So, **before any
+insulation-resistance (megger, e.g. the VC60B+) or dielectric (hi-pot) test of the pack or HV
+harness, unplug J3** (and J4 if the test is between chassis and anything else):
+- with the board connected, the megger reads the board's own 2.4 MOhm, not the vehicle insulation;
+- a 1000 V megger puts 1000 V across strings rated for ~800 V (4 x 200 V) and drives the 18k divider
+  bottoms (ADC inputs) above their limit;
+- a hi-pot test can destroy the board and is not covered by the creepage design.
+Plug J3 back in afterwards and check the status line shows a fresh, normal reading.
 
 ## Calibration
 
@@ -347,6 +482,8 @@ Equipment:
   or the economizer once it forwards the UART. 115200 baud, one command per line.
 - 12 V to the board (stacking header or J2 pin 1). Stand-alone, the USB-serial adapter goes on J2 pins
   11 (into the IMD), 12 (from the IMD) and 10 (GND).
+- If the board is calibrated in place: **unplug J3 from the vehicle first**. Never run a megger with
+  J3 connected (section "Insulation testing").
 
 **HV safety:** the supply is lethal-current-capable at 400 V even when limited; work with one hand,
 connect with the supply off, and discharge (both R0 switches are open between steps; the 4.8 MOhm
@@ -377,10 +514,10 @@ Micro-Fit); leave J1 (the stacking header) unfitted.
 | J2 pin | Signal | Level | Notes |
 |---|---|---|---|
 | 1 | +12 V | permanent 12 V | same feed as the VCU (see HANDOFF section 6); diode-ORed with J1 |
-| 2, 5, 10 | GND | | vehicle ground |
+| 2, 10 | GND | | vehicle ground |
 | 3 | MHS | ~9.6 V high | IR155-style PWM to the VCU |
 | 4 | OKHS | ~9.6 V high | IR155-style OK to the VCU |
-| 6 | spare | | not connected |
+| 5, 6 | CANL, CANH | CAN | iso165C-compatible CAN (section "CAN"). Termination: JP1. Optional |
 | 7, 8 | CONT1, CONT2 | 12 V level | "contactor 1/2 closed": restarts the cycle and labels results pack/system. Optional |
 | 9 | INHIBIT | 12 V level | high = stop measuring (DC fast charging). Optional |
 | 11 | UART in | 3.3 V | from a USB-serial adapter's TX: calibration and commands |
@@ -412,3 +549,8 @@ all six holes, never flat on metal; an insulating sheet under the board is cheap
 4. HV-tap fuse part.
 5. SWD is HV-referenced: program only with J3 unplugged; later, a UART bootloader through the isolator.
 6. Firmware: first pass done (see above). Next: bench run on a Nucleo with a resistor-divider HV simulator at safe voltage.
+7. CAN: check the iso165C emulation against the VCU it will talk to (byte order of the lock
+   password, DLC of requests, whether it expects 0x37 every 1 s or polls). Termination: decide where
+   the bus ends on the truck.
+8. FDCAN bit timing assumes a 64 MHz PCLK (the generic G0B1 variant's clock setup); `can_bus.cpp`
+   refuses to start if the clock does not divide evenly, and the diag word then shows bit 0800.

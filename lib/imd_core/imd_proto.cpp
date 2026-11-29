@@ -106,7 +106,9 @@ size_t format(const Frame& f, char* buf, size_t size) {
   o.value(f.rnK); o.ch(',');
   o.num(f.vbusDv); o.ch(',');
   o.num(f.ageS); o.ch(',');
-  o.hex2(f.flags);
+  o.hex2(f.flags); o.ch(',');
+  o.hex2((uint8_t)(f.diag >> 8));
+  o.hex2((uint8_t)f.diag);
   if (!o.ok) return 0;
   uint8_t cs = 0;
   for (const char* c = buf + 1; c < o.p; c++) cs ^= (uint8_t)*c;
@@ -137,22 +139,23 @@ bool parse(const char* line, Frame* out) {
   const size_t n = (size_t)(star - line - 1);
   memcpy(body, line + 1, n);
   body[n] = 0;
-  const char* field[12];
+  const char* field[13];
   size_t count = 0;
   char* p = body;
   for (;;) {
-    if (count == 12) return false;      // too many fields
+    if (count == 13) return false;      // too many fields
     field[count++] = p;
     char* comma = strchr(p, ',');
     if (!comma) break;
     *comma = 0;
     p = comma + 1;
   }
-  if (count != 11 || strcmp(field[0], "IMD") != 0) return false;
+  if (count < 2 || strcmp(field[0], "IMD") != 0) return false;
 
   Frame f;
   uint32_t v;
-  if (!parseUint(field[1], 255, &v) || v != kVersion) return false;
+  if (!parseUint(field[1], 255, &v)) return false;
+  if (!((v == 2 && count == 12) || (v == 1 && count == 11))) return false;
   if (!parseUint(field[2], 255, &v)) return false;
   f.seq = (uint8_t)v;
   if (!parseCode(field[3], kModes, &f.mode)) return false;
@@ -166,6 +169,16 @@ bool parse(const char* line, Frame* out) {
   const int fh = hexDigit(field[10][0]), fl = hexDigit(field[10][1]);
   if (fh < 0 || fl < 0) return false;
   f.flags = (uint8_t)(fh * 16 + fl);
+  if (count == 12) {
+    if (strlen(field[11]) != 4) return false;
+    uint16_t d = 0;
+    for (int i = 0; i < 4; i++) {
+      const int x = hexDigit(field[11][i]);
+      if (x < 0) return false;
+      d = (uint16_t)(d * 16 + x);
+    }
+    f.diag = d;
+  }
   *out = f;
   return true;
 }
