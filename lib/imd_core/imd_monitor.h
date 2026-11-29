@@ -91,7 +91,13 @@ struct Status {
   uint32_t ageMs = 0;        // time since the last valid measurement
   uint8_t restarts = 0;      // consecutive VBUS-transient restarts of the current phase
   uint32_t transientRestarts = 0;  // total, for diagnostics
+  // Y-capacitance estimate (total chassis to HV, both rails): time constant of each phase x the
+  // node's total conductance (R0 + dividers + leakage). Averaged over cycles. NAN = not known yet
+  // or too small to resolve (below roughly 50 nF with 100 ms windows).
+  float cy = NAN;            // farads
+  float tauMs = NAN;         // last cycle's time constant
 };
+
 
 // Tracks one phase: windowed means of f = Vn/Vbus, settles or times out.
 class PhaseTracker {
@@ -100,6 +106,9 @@ class PhaseTracker {
   bool add(uint32_t t, float f);  // true when the phase is finished
   float result() const { return result_; }
   bool settled() const { return settled_; }
+  // Time constant of the chassis node in ms, from the first three windows of the phase (where the
+  // step is largest), or NAN if they do not show a clean, measurable exponential.
+  float tauMs() const;
 
  private:
   void finish(bool settled);
@@ -109,6 +118,9 @@ class PhaseTracker {
   uint32_t n_ = 0;
   float hist_[3] = {0, 0, 0};
   uint8_t nh_ = 0;
+  float first_[3] = {0, 0, 0};     // first three window means of the phase
+  uint32_t firstEnd_[3] = {0, 0, 0};
+  uint8_t nf_ = 0;
   float result_ = 0;
   bool settled_ = false;
 };
@@ -138,6 +150,7 @@ class Monitor {
   bool sstDone_ = false;
   float vbusMin_ = 0, vbusMax_ = 0;   // VBUS range seen in the current phase
   bool cycleRelaxed_ = false;
+  float tauP_ = NAN;                  // phase P time constant of the current cycle
   uint32_t lastValidMs_ = 0;
 };
 

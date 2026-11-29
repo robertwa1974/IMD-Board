@@ -17,7 +17,7 @@
 //   CFG CONT1|CONT2 HIGH|LOW   active level of the contactor inputs (stand-alone J2 wiring)
 //   CFG ERR <n>/V | <n>k       error threshold (OKHS): ohms per volt of VBUS, or fixed kOhm
 //   CFG WARN <n>/V | <n>k      warning threshold (status only)
-//   CFG MEAN <1..20>           low cycles in a row before the error / warning trips
+//   CFG MEAN <1..20>           iso165C mean factor: low cycles in a row before a trip (max 4)
 //   CFG CAN OFF|250|500        CAN bit rate (kbit/s) or off
 //   CFG CAN DETAIL ON|OFF      extra 0x38 frame (Rp, Rn, VBUS, diag)
 //   CAL               show the stored calibration
@@ -208,7 +208,7 @@ static imd::Config buildConfig() {
   c.warnOhmPerV = set.warnOhmPerV;
   c.errAbsOhm = set.errK * 1000.0f;
   c.warnAbsOhm = set.warnK * 1000.0f;
-  c.tripCycles = set.mean;
+  c.tripCycles = iso165::tripCyclesForMean(set.mean);
   return c;
 }
 
@@ -229,8 +229,9 @@ static void showSettings() {
   char e[12], w[12];
   if (set.errK) snprintf(e, sizeof e, "%uk", set.errK); else snprintf(e, sizeof e, "%u/V", set.errOhmPerV);
   if (set.warnK) snprintf(w, sizeof w, "%uk", set.warnK); else snprintf(w, sizeof w, "%u/V", set.warnOhmPerV);
-  Serial.printf("CFG CONT1=%s CONT2=%s INHIBIT=HIGH ERR=%s WARN=%s MEAN=%u CAN=%s DETAIL=%s%s\n",
+  Serial.printf("CFG CONT1=%s CONT2=%s INHIBIT=HIGH ERR=%s WARN=%s MEAN=%u (trips after %u) CAN=%s DETAIL=%s%s\n",
                 (set.invert & 1) ? "LOW" : "HIGH", (set.invert & 2) ? "LOW" : "HIGH", e, w, set.mean,
+                iso165::tripCyclesForMean(set.mean),
                 !IMD_HAS_CAN ? "n/a" : set.canKbps == 1 ? "250" : set.canKbps == 2 ? "500" : "OFF",
                 set.canDetail ? "ON" : "OFF", settingsBad ? " (stored settings were corrupt: defaults)" : "");
 }
@@ -530,7 +531,7 @@ static iso165::Snapshot snapshot() {
   n.diag = diagWord();
   n.errThrOhm = c.errThreshold(s.vbus);
   n.warnThrOhm = c.warnThreshold(s.vbus);
-  n.mean = c.tripCycles;
+  n.mean = set.mean;   // as set; the effective trip count is capped
   return n;
 }
 
@@ -750,14 +751,15 @@ void loop() {
     // state: ok | DEGRADED (no valid reading for 60 s, last one held) | INTERLOCK
     const char* state = r0Interlock ? "INTERLOCK" : s.stale ? "DEGRADED" : "ok";
     Serial.printf("# IMD mode=%s ok=%d warn=%d state=%s age=%lus Rp=%s Rn=%s Vbus=%ld.%01ld fP=%ldppm fN=%ldppm "
-                  "scope=%s cyc=%lu settled=%d relaxed=%d restarts=%lu err=%u/%u avdd=%ldmV diag=%04X cal=%s%s\n",
+                  "scope=%s cyc=%lu settled=%d relaxed=%d restarts=%lu err=%u/%u Cy=%ldnF tau=%ldms avdd=%ldmV diag=%04X cal=%s%s\n",
                   imd::mhsModeName(s.mode), (int)okDriven, (int)(s.haveResult && s.insWarn),
                   state, (unsigned long)(s.ageMs / 1000),
                   kohm(s.rp, bufP), kohm(s.rn, bufN), (long)s.vbus, labs((long)(s.vbus * 10.0f)) % 10,
                   (long)(s.fP * 1e6f), (long)(s.fN * 1e6f),
                   s.systemScope ? "system" : "pack", (unsigned long)s.cycles, (int)s.lastSettled,
                   (int)s.lastRelaxed, (unsigned long)s.transientRestarts,
-                  s.badCount, s.earthCount, (long)(avddV * 1000.0f), diagWord(),
+                  s.badCount, s.earthCount, isnan(s.cy) ? -1L : (long)(s.cy * 1e9f + 0.5f),
+                  isnan(s.tauMs) ? -1L : (long)(s.tauMs + 0.5f), (long)(avddV * 1000.0f), diagWord(),
                   (cal.flags & imd::Calibration::kGain) ? "G" : "-",
                   (cal.flags & imd::Calibration::kBridge) ? "B" : "-");
   }

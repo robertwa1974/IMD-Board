@@ -280,6 +280,14 @@ Behaviour:
     R0 switch as it is. Nothing measured across a transient is used.
   - After 5 restarts in a row (driving with continuous ripple), the phase is allowed to finish with a
     2 % limit and twice the averaging window. That cycle is flagged `relaxed=1` in the status line.
+- **Y-capacitance estimate**: each phase starts with a step of the chassis node that settles with
+  tau = Cy / G, where G (R0 + dividers + leakage) is known once the cycle is solved. tau comes from
+  the first three window means of each phase (ratio of successive differences), averaged over P
+  and N, so Cy = tau x G, smoothed over cycles. It is the total chassis-to-HV capacitance (both
+  rails plus the board). Shown in the status line as `Cy=...nF tau=...ms` (-1 = not resolved yet,
+  or below ~50 nF, which settles inside one 100 ms window). Simulation: within 10 % from 100 nF to
+  1 uF, within 15 % with leakage and +/-0.5 V noise. Use it to set `maxPhaseMs` (>= ~6 x tau)
+  instead of an LCR measurement; it also tracks what the chargers and DC-DCs add when connected.
 - **Held-reading age**: if no valid measurement completes for 60 s while HV is live and not
   inhibited, the status line reports `state=DEGRADED` with the age. This is a warning, not a fault:
   MHS / OKHS keep showing the last valid result. It clears with the next valid measurement.
@@ -297,7 +305,7 @@ Behaviour:
   EEPROM emulation would erase "bank 2" on the single-bank 128 kB part (forced to bank 1), and the
   FDCAN HAL is off by default (switched on).
 
-Host tests (`pio test -e native`, 47 tests): bridge solve over a 6 x 6 grid of Rp/Rn, extrapolation, MHS
+Host tests (`pio test -e native`, 50 tests): bridge solve over a 6 x 6 grid of Rp/Rn, extrapolation, MHS
 encode -> IR155 decode round trip, and the state machine against a simulated vehicle (Y-cap,
 leakage, broken E or KE wire, dead switch, no HV, inhibit, contactor change, 1 uF Y-cap, +/-0.5 V
 noise, pack-voltage swings with the Y-cap step response: +/-3 % holds the reading and goes stale
@@ -305,7 +313,8 @@ after 60 s, +/-0.6 % finishes in relaxed mode within 10 %), and both calibration
 mis-built R0, Rdiv and channel gains; rejection of wrong wiring, a leaky bench chassis, bad Rcal and
 no HV), warning / absolute thresholds and a runtime threshold change, the UART frame, and the
 iso165C CAN layer (info frame, every get / set / control command, ranges, lock, measurement off,
-virtual relays, error frames). Checked that the tests catch a disabled earth check, a disabled OKHS
+virtual relays, error frames, and the complete start-up and running sequence of a real client:
+the foxBMS 2 iso165C driver), the Y-capacitance estimate. Checked that the tests catch a disabled earth check, a disabled OKHS
 trip and a disabled transient check.
 
 Not done yet: MHS/OKHS behaviour verified against Bender D00376, bench run on a Nucleo (procedure:
@@ -388,6 +397,13 @@ Hardware: FDCAN1 (PB8/PB9) -> ISO1042 across the barrier -> CANH/CANL on **J2 pi
 24 V CAN TVS and a 120 ohm termination behind solder jumper JP1 (open by default; close it only at a
 bus end). The bus side is powered from the board's own 5 V, referenced to vehicle ground.
 
+Checked against the foxBMS 2 iso165C driver (BSD-3-Clause, a real client of the device): same IDs,
+command codes, bit positions and byte layout. `test/test_iso165` replays its whole start-up
+(unlock, enable, open relays and check them, self test, mean factor, thresholds, disable, close
+relays, enable) and running sequence. One oddity on its side: one function reads VIFC bit 0 = 1 as
+"measuring" (two others, and we, read it as "off"); against this board that only costs one
+redundant enable command.
+
 Default 500 kbit/s (iso165C-1; the iso165C is 250 k): `CFG CAN 250|500|OFF`. Classic CAN 2.0A,
 11-bit IDs, 87.5 % sample point.
 
@@ -410,13 +426,18 @@ Mapping:
   count, error / warning threshold (the value in force at the present VBUS), mean factor, HV1 voltage
   (HV2 = 0), versions, test counter, manufacturer string ("DIY-IMD"), VIFC status, relay state, lock
   mode, alive.
-- Set commands: error threshold 0x28, warning threshold 0x29, mean factor 0x2B (= trip cycles),
-  virtual HV relays 0xD2. Refused with error 1000 while locked (0xCA). Saved to flash only when a
+- Set commands: error threshold 0x28, warning threshold 0x29, mean factor 0x2B, virtual HV relays
+  0xD2. The mean factor sets the number of low cycles in a row before a trip, **capped at 4**: one
+  cycle here is 1-8 s, so Bender's EV recommendation of 10 (which foxBMS sends) would otherwise mean
+  up to 80 s to trip; capped it is 4-32 s, typically under the iso165C's 20 s. The factor is
+  stored and reported back as set. Refused with error 1000 while locked (0xCA). Saved to flash only when a
   value actually changes, so a VCU that repeats its settings at every start does not wear the flash.
 - Measurement off (0xCB) or opening a virtual relay: R0 switches open, last result held, exactly like
   the INHIBIT input. The board has no real coupling relays (see "Insulation testing" below).
 - Self-test (0x21) is acknowledged and counted but interrupts nothing: the bridge checks itself every
-  cycle. Reset (0xC8) restarts the MCU (outputs "not OK" for the ~3 s speed-start cycle).
+  cycle. IMC "self test running" is set only while the first cycle is actually being measured: a
+  VCU that opens the relays at start-up and then waits for the self test to finish (foxBMS does)
+  would otherwise wait forever. Reset (0xC8) restarts the MCU (outputs "not OK" for the ~3 s speed-start cycle).
 
 CAN carries information and settings only: the hard-wired OKHS / IMD_OK path is unchanged. The only
 CAN inputs that affect it are a CAN-set error threshold (which OKHS then uses) and switching
@@ -431,7 +452,7 @@ measurement off (OKHS holds its last state, as with INHIBIT).
 | Accuracy | +/-15 % | ~1 % after calibration in simulation; real board: to be measured |
 | Hysteresis | +25 % | +25 % |
 | Own loading on the bus | Ri 1.2 MOhm | 2.4 MOhm chassis to HV- permanently, plus 480 k to one rail during each phase |
-| Y-capacitance | up to 1 uF | tested in simulation to 1 uF (`maxPhaseMs` 4 s; raise for more) |
+| Y-capacitance | up to 1 uF | tested in simulation to 1 uF (`maxPhaseMs` 4 s; raise for more); estimated every cycle (`Cy=`) |
 | Response time | <= 20 s | one cycle 1-8 s depending on Y-cap, error after 2 cycles: typically 2-16 s |
 | First reading | ~3 s | ~1.2 s speed-start estimate, full reading after the first cycle |
 | Coupling relays (for insulation tests) | yes | no: unplug J3 |

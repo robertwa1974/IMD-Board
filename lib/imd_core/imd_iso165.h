@@ -17,7 +17,10 @@
 //   - R_ISO is the lower of Rp and Rn (the value the error threshold is tested against).
 //   - Thresholds set over CAN (0x28 / 0x29) are absolute kOhm, like the iso165C. Until one is set
 //     the board uses its Ohm-per-volt thresholds and reports their value at the present VBUS.
-//   - "Mean factor" (0x2B) sets how many consecutive low cycles trip the error / warning.
+//   - "Mean factor" (0x2B) sets how many consecutive low cycles trip the error / warning, capped
+//     at kMaxTripCycles (the factor is still reported back as set).
+//   - Checked against a real client: test_iso165 replays the foxBMS 2 iso165C driver's start-up
+//     and running sequence.
 //   - Measurement off (0xCB) and opening a virtual HV coupling relay (0xD2) both stop measuring
 //     exactly like the INHIBIT input (R0 switches open, last result held, VIFC bit 0 set). The
 //     board has no coupling relays: its HV sense strings stay connected (J3 must be unplugged for
@@ -41,7 +44,7 @@ enum ImcStatus : uint16_t {
   kImcChassisFault = 1u << 1, // E / KE connection fault
   kImcSystemFailure = 1u << 2,
   kImcCalibrating = 1u << 3,
-  kImcSelfTest = 1u << 4,     // first (speed-start) cycle still running
+  kImcSelfTest = 1u << 4,     // first (speed-start) cycle being measured right now
   kImcInsWarning = 1u << 5,   // R_ISO below the warning threshold
 };
 // STATUS_EXT (Get 0x37 DW2)
@@ -75,6 +78,14 @@ enum Error : uint16_t {
 constexpr uint16_t kErrThrMin = 30, kErrThrMax = 1000, kWrnThrMin = 40, kWrnThrMax = 2000;
 constexpr uint8_t kMeanMin = 1, kMeanMax = 20;
 
+// "Mean factor" -> consecutive low cycles before the error / warning trips. Capped: one cycle here
+// takes 1-8 s, so Bender's EV recommendation of 10 would otherwise mean up to 80 s to trip
+// (iso165C: <= 20 s). The factor itself is stored and reported back as set.
+constexpr uint8_t kMaxTripCycles = 4;
+inline uint8_t tripCyclesForMean(uint8_t mean) {
+  return mean < 1 ? 1 : mean > kMaxTripCycles ? kMaxTripCycles : mean;
+}
+
 // What the board knows right now (filled in by the firmware before each call).
 struct Snapshot {
   bool haveResult = false, stale = false;
@@ -86,7 +97,7 @@ struct Snapshot {
   uint32_t cycles = 0;
   uint16_t diag = 0;            // imdproto::Diag
   float errThrOhm = 0, warnThrOhm = 0;        // in force at the present VBUS
-  uint8_t mean = 2;
+  uint8_t mean = 2;            // mean factor as set (not the capped trip count)
 };
 
 // Settings the bus may change. 0 kOhm = not set over CAN (Ohm-per-volt thresholds in force).

@@ -13,8 +13,20 @@ void PhaseTracker::start(uint32_t t, uint32_t minMs, uint32_t maxMs, uint32_t wi
   sum_ = 0;
   n_ = 0;
   nh_ = 0;
+  nf_ = 0;
   result_ = 0;
   settled_ = false;
+}
+
+float PhaseTracker::tauMs() const {
+  if (nf_ < 3) return NAN;
+  const float d1 = first_[1] - first_[0], d2 = first_[2] - first_[1];
+  // At least 0.2 % of Vbus of movement (0.8 V at 400 V): below that it is noise, not a step.
+  if (fabsf(d1) < 0.002f) return NAN;
+  const float q = d2 / d1;
+  if (!(q > 0.02f && q < 0.98f)) return NAN;   // too fast to resolve / not an exponential
+  const float spacing = 0.5f * (float)(firstEnd_[2] - firstEnd_[0]);
+  return -spacing / logf(q);
 }
 
 void PhaseTracker::finish(bool settled) {
@@ -40,6 +52,10 @@ bool PhaseTracker::add(uint32_t t, float f) {
   n_++;
   if (t - tw_ >= winMs_ && n_ > 0) {
     const float m = sum_ / (float)n_;
+    if (nf_ < 3) {
+      first_[nf_] = m;
+      firstEnd_[nf_++] = t;
+    }
     if (nh_ < 3) {
       hist_[nh_++] = m;
     } else {
@@ -87,6 +103,7 @@ void Monitor::startPhase(Phase p, uint32_t now) {
 void Monitor::restart(uint32_t now) {
   earthMismatch_ = false;
   cycleRelaxed_ = false;
+  tauP_ = NAN;
   st_.restarts = 0;
   startPhase(Phase::P, now);
 }
@@ -160,6 +177,7 @@ Outputs Monitor::step(uint32_t now, const Inputs& in) {
     st_.restarts = 0;
     if (st_.phase == Phase::P) {
       st_.fP = trk_.result();
+      tauP_ = trk_.tauMs();
       // Broken E or KE: during phase P, R0 pulls E towards HV+, so a broken E reads high and a
       // broken KE reads ~0 while the other follows the real chassis.
       const float lim = fmaxf(cfg_.earthMismatchV, cfg_.earthMismatchFrac * in.vbus);
@@ -197,6 +215,20 @@ void Monitor::finishCycle(const Inputs& in, uint32_t now) {
     lastValidMs_ = now;
     st_.ageMs = 0;
     st_.stale = false;
+
+    // Y-capacitance: both phases see the same total conductance at the chassis node.
+    const float tauN = trk_.tauMs();
+    float tau = NAN;
+    if (!isnan(tauP_) && !isnan(tauN)) tau = 0.5f * (tauP_ + tauN);
+    else if (!isnan(tauP_)) tau = tauP_;
+    else if (!isnan(tauN)) tau = tauN;
+    st_.tauMs = tau;
+    if (!isnan(tau)) {
+      const float g = 1.0f / cfg_.r0 + 1.0f / cfg_.rdiv + (isinf(ins.rp) ? 0.0f : 1.0f / ins.rp) +
+                      (isinf(ins.rn) ? 0.0f : 1.0f / ins.rn);
+      const float c = tau * 1e-3f * g;
+      st_.cy = isnan(st_.cy) ? c : st_.cy + 0.25f * (c - st_.cy);
+    }
 
     const float thr = cfg_.errThreshold(in.vbus);
     if (sst) st_.sstGood = st_.riso >= thr;

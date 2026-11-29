@@ -111,6 +111,10 @@ last field (diag) shows `0080` (not calibrated).
 
 Firmware readings are real-board units (bench x 100). With the AA cell (~400 V equivalent):
 
+The `Cy=` field of the status line is the bench capacitance / 100 (resistances are scaled down 100
+times, capacitances up 100 times for the same time constants): with nothing fitted it shows -1 (too
+small to resolve); a 22 uF electrolytic from CH to GND should read about 220 nF.
+
 | Bench Rp | Bench Rn | Expect Rp | Expect Rn | ohm/V at 400 V | OKHS |
 |---|---|---|---|---|---|
 | open | open | INF or very high | INF or very high | - | on |

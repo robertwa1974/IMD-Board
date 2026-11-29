@@ -5,7 +5,7 @@ HV+ and HV- to chassis using a switched-resistor bridge, and has Bender IR155-co
 (MHS PWM + OKHS) plus a Bender iso165C-compatible CAN interface. It stacks on the contactor economizer board, or runs stand-alone with one 12-pin harness plug
 (power, MHS/OKHS, optional contactor and inhibit inputs, UART): see DESIGN_NOTES "Stand-alone use".
 
-**Status:** rev A first pass: schematic, routed 110 x 66 mm PCB (JLCPCB outputs in `hw/fab/`), firmware core host-tested (47 tests). Nothing built or run on hardware yet. DIY and uncertified: not a substitute for a
+**Status:** rev A first pass: schematic, routed 110 x 66 mm PCB (JLCPCB outputs in `hw/fab/`), firmware core host-tested (50 tests). Nothing built or run on hardware yet. DIY and uncertified: not a substitute for a
 certified IMD in a product.
 
 | Path | What |

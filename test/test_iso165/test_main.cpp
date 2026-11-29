@@ -221,6 +221,110 @@ static void test_selftest_reset_and_unknown() {
   TEST_ASSERT_EQUAL_UINT16(2, w(srv.handle(one, 1, s, &set), 1));
 }
 
+// ------------------------------------------------------------------ a real client: foxBMS
+// Replays the start-up and running sequence of the foxBMS 2 iso165C driver (BSD-3-Clause,
+// src/app/driver/imd/bender/iso165c/bender_iso165c.c) against the emulation, with its own
+// checks on the replies. The board side is simulated: measuring advances only while the bus
+// allows it, like the firmware (measurement off / relay open = inhibit).
+struct FoxBoard {
+  Server srv;
+  Settings set;
+  uint32_t cycles = 0;
+  Snapshot snap() const {
+    Snapshot s = healthy();
+    s.cycles = cycles;
+    s.haveResult = cycles > 0;
+    s.firstCycle = cycles == 0;
+    s.inhibited = false;   // INHIBIT input not wired
+    return s;
+  }
+  void measure(uint32_t n) {
+    if (srv.measurementEnabled()) cycles += n;
+  }
+  Frame request(uint8_t cmd, uint16_t dw1 = 0, uint16_t dw2 = 0) {
+    // foxBMS sends 8-byte requests (unused bytes 0).
+    const uint8_t d[8] = {cmd, (uint8_t)dw1, (uint8_t)(dw1 >> 8), (uint8_t)dw2, (uint8_t)(dw2 >> 8), 0, 0, 0};
+    return srv.handle(d, 8, snap(), &set);
+  }
+};
+
+static bool bit(const Frame& f, int b) { return (f.data[b / 8] >> (b % 8)) & 1; }
+
+// foxBMS helpers, same bit numbers as can_cbs_rx_imd_bender-iso165c-info.c
+static bool foxSelfTestExecuted(const Frame& info) { return !bit(info, 44) || !bit(info, 45); }
+static bool foxSelfTestFinished(const Frame& info) {
+  if (bit(info, 20)) return false;           // IMC self test running
+  if (!bit(info, 32)) return false;          // insulation measurement active
+  return foxSelfTestExecuted(info);
+}
+
+static void expectAck(const Frame& r, uint8_t cmd) {
+  TEST_ASSERT_EQUAL_HEX16(kIdResponse, r.id);
+  TEST_ASSERT_EQUAL_HEX8_MESSAGE(cmd, r.data[0], "expected an acknowledge, got an error frame");
+}
+
+static void test_foxbms_startup_and_running_sequence() {
+  FoxBoard b;
+  // Power-up: the VCU starts talking before our first cycle has finished.
+  expectAck(b.request(kCmdLock, 0, 0x0000), kCmdLock);            // unlock
+  // foxBMS compares VIFC bit 0 with "enable" = 1 and so always sends the enable: must be harmless.
+  expectAck(b.request(kCmdMeasMode, 1), kCmdMeasMode);
+  b.request(kCmdSetRelay, 0, 0);                                    // open HV- relay
+  b.request(kCmdSetRelay, 1, 0);                                    // open HV+ relay
+  Frame r = b.request(kCmdGetRelay, 0);
+  TEST_ASSERT_EQUAL_UINT16(0, w(r, 1));
+  TEST_ASSERT_EQUAL_UINT16(0, w(r, 3));                             // open
+  r = b.request(kCmdGetRelay, 1);
+  TEST_ASSERT_EQUAL_UINT16(1, w(r, 1));
+  TEST_ASSERT_EQUAL_UINT16(0, w(r, 3));
+  // Self test: requested whether or not one is reported as executed, then waited for.
+  expectAck(b.request(kCmdSelfTest, 1), kCmdSelfTest);
+  bool finished = false;
+  for (int i = 0; i < 50 && !finished; i++) {                       // foxBMS gives up after 50 infos
+    b.measure(1);                                                   // relays open: nothing measured
+    finished = foxSelfTestFinished(b.srv.info(b.snap()));
+  }
+  TEST_ASSERT_TRUE_MESSAGE(finished, "self test never reported finished while the relays are open");
+  expectAck(b.request(kCmdSetMean, 10), kCmdSetMean);               // Bender's EV recommendation
+  expectAck(b.request(kCmdSetErrThr, 100), kCmdSetErrThr);
+  expectAck(b.request(kCmdSetWrnThr, 500), kCmdSetWrnThr);
+  expectAck(b.request(kCmdMeasMode, 0), kCmdMeasMode);             // end of initialisation
+  TEST_ASSERT_EQUAL_UINT8(10, b.set.mean);
+  TEST_ASSERT_EQUAL_UINT8(kMaxTripCycles, tripCyclesForMean(b.set.mean));
+  TEST_ASSERT_EQUAL_UINT16(100, b.set.errThrK);
+  TEST_ASSERT_EQUAL_UINT16(500, b.set.warnThrK);
+
+  // Enable: close both relays, check them, start measuring.
+  b.request(kCmdSetRelay, 0, 1);
+  b.request(kCmdSetRelay, 1, 1);
+  TEST_ASSERT_EQUAL_UINT16(1, w(b.request(kCmdGetRelay, 0), 3));
+  TEST_ASSERT_EQUAL_UINT16(1, w(b.request(kCmdGetRelay, 1), 3));
+  expectAck(b.request(kCmdMeasMode, 1), kCmdMeasMode);
+  TEST_ASSERT_TRUE(b.srv.measurementEnabled());
+
+  // Running: reads R_ISO and judges the info frame like foxBMS (device flags valid = no system
+  // failure, IMD running = VIFC bit 0 clear, up to date = VIFC bit 8 clear).
+  b.measure(1);
+  r = b.request(kCmdGetRiso);
+  expectAck(r, kCmdGetRiso);
+  TEST_ASSERT_EQUAL_UINT16(19870, w(r, 1));
+  const Frame info = b.srv.info(b.snap());
+  TEST_ASSERT_FALSE(bit(info, 18));
+  TEST_ASSERT_FALSE(bit(info, 32));
+  TEST_ASSERT_FALSE(bit(info, 40));
+  TEST_ASSERT_FALSE(bit(info, 20));
+  TEST_ASSERT_EQUAL_UINT16(19870, w(info, 0));
+}
+
+static void test_mean_factor_maps_to_capped_trip_cycles() {
+  TEST_ASSERT_EQUAL_UINT8(1, tripCyclesForMean(0));
+  TEST_ASSERT_EQUAL_UINT8(1, tripCyclesForMean(1));
+  TEST_ASSERT_EQUAL_UINT8(3, tripCyclesForMean(3));
+  TEST_ASSERT_EQUAL_UINT8(4, tripCyclesForMean(4));
+  TEST_ASSERT_EQUAL_UINT8(4, tripCyclesForMean(10));
+  TEST_ASSERT_EQUAL_UINT8(4, tripCyclesForMean(20));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_info_frame_healthy);
@@ -230,5 +334,7 @@ int main() {
   RUN_TEST(test_set_thresholds_ranges_and_lock);
   RUN_TEST(test_measurement_mode_and_relays);
   RUN_TEST(test_selftest_reset_and_unknown);
+  RUN_TEST(test_mean_factor_maps_to_capped_trip_cycles);
+  RUN_TEST(test_foxbms_startup_and_running_sequence);
   return UNITY_END();
 }

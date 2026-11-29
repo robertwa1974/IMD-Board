@@ -274,6 +274,32 @@ static void test_absolute_thresholds_and_runtime_change() {
   assertRel(150e3f, s.mon.status().rn, 0.05f);  // measurement state survived the change
 }
 
+// Y-capacitance estimate from the settling time constant, over the range that matters.
+static void test_y_cap_estimate() {
+  const float caps[] = {100e-9f, 220e-9f, 470e-9f, 1e-6f};
+  for (float c : caps) {
+    Sim s;
+    s.plant.cy = c;
+    s.run(40.0f);
+    char msg[64];
+    snprintf(msg, sizeof msg, "Cy %.0f nF read %.0f nF", c * 1e9f, s.mon.status().cy * 1e9f);
+    TEST_ASSERT_FALSE_MESSAGE(isnan(s.mon.status().cy), msg);
+    TEST_ASSERT_FLOAT_WITHIN_MESSAGE(c * 0.10f, c, s.mon.status().cy, msg);
+  }
+  // With leakage on one rail (more conductance, faster settling) and +/-0.5 V noise.
+  Sim s;
+  s.plant.cy = 470e-9f;
+  s.plant.rn = 200e3f;
+  s.plant.noise = 0.5f;
+  s.run(40.0f);
+  TEST_ASSERT_FLOAT_WITHIN(470e-9f * 0.15f, 470e-9f, s.mon.status().cy);
+  // Too small to resolve with 100 ms windows: unknown, not a wrong number.
+  Sim t;
+  t.plant.cy = 10e-9f;
+  t.run(20.0f);
+  TEST_ASSERT_TRUE(isnan(t.mon.status().cy) || t.mon.status().cy < 60e-9f);
+}
+
 static void test_broken_ke_wire_is_earth_fault() {
   Sim s;
   s.plant.keBroken = true;
@@ -572,6 +598,7 @@ int main() {
   RUN_TEST(test_fault_appearing_while_running_trips_and_recovers);
   RUN_TEST(test_warning_threshold_sets_and_clears_without_touching_okhs);
   RUN_TEST(test_absolute_thresholds_and_runtime_change);
+  RUN_TEST(test_y_cap_estimate);
   RUN_TEST(test_broken_ke_wire_is_earth_fault);
   RUN_TEST(test_broken_e_wire_is_earth_fault_not_perfect_isolation);
   RUN_TEST(test_no_hv_is_device_error);

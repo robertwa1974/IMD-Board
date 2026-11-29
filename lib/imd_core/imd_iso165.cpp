@@ -41,7 +41,10 @@ uint16_t Server::imcStatus(const Snapshot& s) const {
   if (s.earthFault) v |= kImcChassisFault;
   if (s.systemFailure) v |= kImcSystemFailure;
   if (s.calibrating) v |= kImcCalibrating;
-  if (s.firstCycle) v |= kImcSelfTest;
+  // "Self test running" only while the first cycle is really being measured. Reported while the
+  // bus holds measuring off (as a VCU does during its start-up), it would never clear, and a
+  // client that waits for the self test to finish (foxBMS does) would give up.
+  if (s.firstCycle && measurementEnabled() && !s.inhibited && !s.calibrating) v |= kImcSelfTest;
   if (s.haveResult && s.insWarn) v |= kImcInsWarning;
   return v;
 }
