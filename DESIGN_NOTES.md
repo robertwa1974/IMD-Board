@@ -305,7 +305,7 @@ Behaviour:
   EEPROM emulation would erase "bank 2" on the single-bank 128 kB part (forced to bank 1), and the
   FDCAN HAL is off by default (switched on).
 
-Host tests (`pio test -e native`, 50 tests): bridge solve over a 6 x 6 grid of Rp/Rn, extrapolation, MHS
+Host tests (`pio test -e native`, 55 tests): bridge solve over a 6 x 6 grid of Rp/Rn, extrapolation, MHS
 encode -> IR155 decode round trip, and the state machine against a simulated vehicle (Y-cap,
 leakage, broken E or KE wire, dead switch, no HV, inhibit, contactor change, 1 uF Y-cap, +/-0.5 V
 noise, pack-voltage swings with the Y-cap step response: +/-3 % holds the reading and goes stale
@@ -438,6 +438,12 @@ Mapping:
   cycle. IMC "self test running" is set only while the first cycle is actually being measured: a
   VCU that opens the relays at start-up and then waits for the self test to finish (foxBMS does)
   would otherwise wait forever. Reset (0xC8) restarts the MCU (outputs "not OK" for the ~3 s speed-start cycle).
+
+Receiving it: `lib/imd_can_rx` (no hardware dependencies, tested against frames from the IMD's own
+CAN layer) decodes 0x37 / 0x38 into one level: LOST (no 0x37 for 3 s), DEVICE_ERROR, FAULT, WARNING,
+NOT_MEASURING, STALE, OK. `src/esp32can` wraps it for any ESP32 + 3.3 V transceiver (`pio run -e
+esp32can`): listen-only by default (never transmits, cannot disturb the bus), prints a status line,
+drives a flag pin at WARNING or worse. Copy the library into other ESP32 projects on the bus.
 
 CAN carries information and settings only: the hard-wired OKHS / IMD_OK path is unchanged. The only
 CAN inputs that affect it are a CAN-set error threshold (which OKHS then uses) and switching
