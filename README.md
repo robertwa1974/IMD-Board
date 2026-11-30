@@ -21,7 +21,7 @@ inhibit inputs, UART): see DESIGN_NOTES "Stand-alone use".
 | Schematic | Rev A, first pass, two external peer reviews applied (`DESIGN_NOTES.md` "Peer review") |
 | PCB | Rev A routed, 110 x 66 mm; DRC clean; HV clearance check 3.50 mm minimum |
 | Fabrication files | `hw/fab/` (JLCPCB gerbers, BOM, CPL); **not ordered yet** |
-| Firmware | Host-tested against a simulated vehicle (62 tests, CI on every push); builds for the PCB and two Nucleo bench boards |
+| Firmware | Host-tested against a simulated vehicle (63 tests, CI on every push); builds for the PCB and two Nucleo bench boards |
 | Fault analysis | [`docs/safety/fault-response-matrix.md`](docs/safety/fault-response-matrix.md): every credible fault, its detection, outputs and evidence, including known false-healthy risks |
 | Low-voltage bench test | Procedure written (`BENCH_TEST.md`), **not run** |
 | Assembled board | **Not built** |

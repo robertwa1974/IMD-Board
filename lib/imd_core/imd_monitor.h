@@ -15,9 +15,11 @@ namespace imd {
 struct Config {
   float r0 = 480e3f;              // bridge resistor (4 x 120k)
   float rdiv = 2.409e6f;          // E || KE sense dividers, each 4 x 1.2M + 18k
-  // Error threshold: OKHS drops below responseOhmPerV x Vbus (FMVSS 305 / ECE R100 DC limit), or
-  // below errAbsOhm when that is set (> 0: a fixed value, as set over CAN on an iso165C).
-  float responseOhmPerV = 100.0f;
+  // Error threshold: OKHS drops below responseOhmPerV x Vbus, or below errAbsOhm when that is set
+  // (> 0: a fixed value, as set over CAN on an iso165C). Default 150 ohm/V, 50 % above the
+  // FMVSS 305 / ECE R100 minimum of 100 ohm/V for DC circuits: one shorted part in an R0 string reads
+  // ~33 % high and cannot be detected while running (docs/safety/fault-response-matrix.md C-05).
+  float responseOhmPerV = 150.0f;
   float errAbsOhm = 0.0f;
   // Warning threshold: status only (frame flag, CAN), OKHS is not affected. Never below the error
   // threshold. Same hysteresis and trip-cycle filter as the error threshold.

@@ -151,7 +151,7 @@ struct Settings {
   uint8_t canKbps = 0;         // 0 off, 1 = 250, 2 = 500
   uint8_t canDetail = 0;       // 0x38 frame on / off
   uint8_t mean = 2;            // trip cycles
-  uint16_t errOhmPerV = 100, warnOhmPerV = 500;
+  uint16_t errOhmPerV = 150, warnOhmPerV = 500;   // see imd_monitor.h responseOhmPerV
   uint16_t errK = 0, warnK = 0;   // fixed thresholds in kOhm; 0 = use the ohm-per-volt values
   uint32_t crc = 0;
 };
@@ -299,7 +299,7 @@ static float parseOhms(const char* s) {
   return v;
 }
 
-// "CFG ERR 100/V" or "CFG ERR 250k". Returns false on a bad value.
+// "CFG ERR 150/V" or "CFG ERR 250k". Returns false on a bad value.
 static bool parseThreshold(const char* a, bool warn) {
   const float v = parseNum(&a);
   const uint32_t n = (uint32_t)(v + 0.5f);

@@ -288,11 +288,14 @@ Behaviour:
 - Priority: earth fault (E/KE differ by > max(10 V, 5 % Vbus) at the end of phase P, 2 cycles) >
   device error (Vbus < 20 V, VISO outside 4.5-5.6 V, ADC timeout, or 3 unsolvable cycles, e.g. a dead
   R0 switch) > undervoltage (off by default) > normal.
-- **Error threshold** (OKHS / IMD_OK): min(Rp, Rn) < 100 ohm/V x Vbus for 2 cycles drops OKHS; it
-  returns above 125 ohm/V (25 % hysteresis). **Warning threshold**: 500 ohm/V, same filter and
+- **Error threshold** (OKHS / IMD_OK): min(Rp, Rn) < 150 ohm/V x Vbus for 2 cycles drops OKHS; it
+  returns above 187.5 ohm/V (25 % hysteresis). Default 150 ohm/V since 2026-11-30, 50 % above the
+  100 ohm/V legal minimum: one shorted part in an R0 string makes the other rail read ~33 % high and
+  cannot be detected while running, and with 150 ohm/V a fault at 100 ohm/V still trips
+  (`test_shorted_r0_part_still_trips_at_regulatory_limit`; fault matrix C-05). **Warning threshold**: 500 ohm/V, same filter and
   hysteresis, status only (frame flag 80, CAN warning bit); it never touches OKHS and is never below
   the error threshold. Both are settable, in ohm/V of the present VBUS or as a fixed kOhm value:
-  `CFG ERR 100/V`, `CFG ERR 250k`, `CFG WARN 500/V`, `CFG WARN 400k`; `CFG MEAN 3` sets the number of
+  `CFG ERR 150/V`, `CFG ERR 250k`, `CFG WARN 500/V`, `CFG WARN 400k`; `CFG MEAN 3` sets the number of
   low cycles in a row (1-20). Over CAN the iso165C commands set fixed kOhm values (error 30-1000k,
   warning 40-2000k). Stored in flash; a change takes effect at the next cycle without restarting the
   measurement. 100 ohm/V is the FMVSS 305 / ECE R100 minimum for DC circuits; 500 ohm/V is the
@@ -345,7 +348,7 @@ Behaviour:
   EEPROM emulation would erase "bank 2" on the single-bank 128 kB part (forced to bank 1), and the
   FDCAN HAL is off by default (switched on).
 
-Host tests (`pio test -e native`, 62 tests): bridge solve over a 6 x 6 grid of Rp/Rn, extrapolation, MHS
+Host tests (`pio test -e native`, 63 tests): bridge solve over a 6 x 6 grid of Rp/Rn, extrapolation, MHS
 encode -> IR155 decode round trip, and the state machine against a simulated vehicle (Y-cap,
 leakage, broken E or KE wire, dead switch, no HV, inhibit, contactor change, 1 uF Y-cap, +/-0.5 V
 noise, pack-voltage swings with the Y-cap step response: +/-3 % holds the reading and goes stale
@@ -538,7 +541,7 @@ shift with voltage. Calibrate with the bench supply close to the pack voltage (3
 truck), or, if the bench supply cannot reach that, calibrate lower and then verify in the truck at
 pack voltage against the IR155 (same decade-box resistances, one IMD connected at a time). Also
 remember the 100 ppm/K tempco: expect around 1 % of drift over the full temperature range, which is
-well inside what a 100 ohm/V trip with 25 % hysteresis needs.
+well inside the margin between the 150 ohm/V trip and the 100 ohm/V legal minimum.
 
 Equipment:
 - Current-limited DC supply, ideally close to pack voltage (350-400 V; a few mA is plenty), output

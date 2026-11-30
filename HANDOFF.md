@@ -25,6 +25,7 @@ Target first vehicle: son's truck, 96S lithium pack (~400 V nominal), Lexus GS45
 Design for up to ~450 V (96S NMC, max 403 V). The 800 V option was dropped on 2026-11-26.
 
 Thresholds (FMVSS 305 / ECE R100 / ISO 6469-3): fault < 100 ohm/V DC-only, warn < 500 ohm/V.
+(Firmware default: fault at 150 ohm/V, for margin against undetectable R0-string part faults; DESIGN_NOTES.)
 At 400 V: fault ~40 kohm, warn ~200 kohm.
 
 ## 2. Measurement method: switched-resistor bridge

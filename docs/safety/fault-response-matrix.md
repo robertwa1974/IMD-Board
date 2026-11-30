@@ -25,7 +25,7 @@ Nothing in this table has been verified on an assembled board or at high voltage
 
 | ID | Fault | Detection | Time to output | Output | Evidence | False-healthy risk |
 |---|---|---|---|---|---|---|
-| I-01 | Leakage HV+ to chassis below threshold | Bridge solve, Rp < 100 ohm/V x Vbus for 2 cycles | 2 cycles (2-16 s, Y-cap dependent) | Fault | Host: `test_fault_below_100_ohm_per_volt_drops_okhs`, `test_fault_appearing_while_running_trips_and_recovers`. Bench 6.5 | See C-05/C-06 (shifted trip point) |
+| I-01 | Leakage HV+ to chassis below threshold | Bridge solve, Rp < 150 ohm/V x Vbus (default) for 2 cycles | 2 cycles (2-16 s, Y-cap dependent) | Fault | Host: `test_fault_below_100_ohm_per_volt_drops_okhs`, `test_fault_appearing_while_running_trips_and_recovers`. Bench 6.5 | See C-05/C-06 (shifted trip point) |
 | I-02 | Leakage HV- to chassis below threshold | Same, Rn | Same | Fault | Host: same tests. Bench 6.5 | See C-05/C-06 |
 | I-03 | Symmetric leakage (both rails equally low) | Solve handles Rp and Rn separately | Same | Fault | Host: `test_solve_matches_forward_model` (6 x 6 grid incl. equal pairs). Simulated 60k / 60k: correct | None known |
 | I-04 | Leakage between thresholds (warning band) | Warning threshold 500 ohm/V, 2 cycles | 2 cycles | Warning flag (frame 80, CAN), OKHS stays high | Host: `test_warning_threshold_sets_and_clears_without_touching_okhs` | n/a |
@@ -45,8 +45,8 @@ simulations behind it.
 | C-02 | R0 switch stuck **closed** (P or N) | Not detected directly; readings wrong (one rail reads ~0.4-1.6 M on a healthy system) | Readings biased low; 30k faults on either rail still trip or give device error | Host: `test_component_faults_do_not_hide_a_real_fault` | None found (errs to false alarm) |
 | C-03 | Both R0 switches commanded on (firmware bug) | Output interlock in `setR0()` | Device error, latched until reset (diag 0020) | Code review only (cannot be triggered without a bug) | None |
 | C-04 | One part shorted in the **VBUS** sense string | Not detected; VBUS reads 33 % high, ratios low | Readings biased low (false alarms near threshold) | Host: `test_component_faults_do_not_hide_a_real_fault` | None found |
-| C-05 | One part shorted in the **R0P** string (R0P 360k instead of 480k) | Not detected while running (the solve cannot separate R0P from R0N); a recalibration would show it | **Rn reads ~33 % high**: a real HV- fault of 37-40k (93-100 ohm/V) reads ~50k and shows healthy. Faults below ~36k still trip | Host: 30k case in `test_component_faults_do_not_hide_a_real_fault`; 32-38k from the simulation behind it | **Yes, near threshold.** Mitigation: threshold margin (see "Open decisions") |
-| C-06 | One part shorted in the **R0N** string | Same as C-05, mirrored | Rp reads ~33 % high (same band on HV+) | Same | **Yes, near threshold.** Same mitigation |
+| C-05 | One part shorted in the **R0P** string (R0P 360k instead of 480k) | Not detected while running (the solve cannot separate R0P from R0N); a recalibration would show it | **Rn reads ~33 % high**, so the effective trip point moves from 150 to ~112 ohm/V | Host: `test_shorted_r0_part_still_trips_at_regulatory_limit` (100 ohm/V on the other rail still trips), `test_component_faults_do_not_hide_a_real_fault` | **Mitigated** by the 150 ohm/V default (decided 2026-11-30): the legal 100 ohm/V is still detected. With a threshold set below ~133 ohm/V the blind band returns |
+| C-06 | One part shorted in the **R0N** string | Same as C-05, mirrored | Rp reads ~33 % high (trip point ~112 ohm/V on HV+) | Same | **Mitigated**, as C-05 |
 | C-07 | One part shorted in the **E** or **KE** sense string | E/KE mismatch (one channel reads 33 % high) | Earth fault (diag 0040) | Host: `test_component_faults_do_not_hide_a_real_fault` (30k still not healthy). Analysis | None found |
 | C-08 | One part **open** in the VBUS string | VBUS reads ~0 | Device error (diag 0008, "no HV") | Analysis; host `test_no_hv_is_device_error` covers the reaction | None |
 | C-09 | One part open in the E or KE string | That channel reads ~0: E/KE mismatch | Earth fault | Analysis; host `test_broken_ke_wire_is_earth_fault` covers the reaction | None |
@@ -107,12 +107,11 @@ simulations behind it.
 
 ## Open items found while writing this
 
-1. **C-05 / C-06, C-11: shorted R0-string parts shift the trip point.** One shorted part of four:
-   real faults of 93-100 ohm/V read healthy. Options (a decision, not yet taken):
-   - raise the default error threshold above the regulatory minimum, e.g. 150 ohm/V (covers one
-     shorted part with margin; commercial monitors are normally set well above 100 ohm/V);
-   - more parts per R0 string (six: one short = 20 % shift) in a later revision;
-   - periodic known-resistor check in the vehicle (`DESIGN_NOTES` "Calibration" step 3).
+1. **C-05 / C-06, C-11: shorted R0-string parts shift the trip point.** Decided 2026-11-30: default
+   error threshold raised to 150 ohm/V, so one shorted part still trips at the legal 100 ohm/V. Still
+   open: two shorted parts in one string (C-11) shift it further; a later revision could use six
+   parts per R0 string (one short = 20 %), and the periodic known-resistor check in the vehicle
+   (`DESIGN_NOTES` "Calibration" step 3) would catch either.
 2. E-05 intermittent chassis wire: add a simulation test.
 3. E-06 corroded / high-resistance chassis joint: quantify and test.
 4. S-03 ADC supply check: bench test with an adjustable supply.

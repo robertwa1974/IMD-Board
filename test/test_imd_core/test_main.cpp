@@ -253,7 +253,7 @@ static void test_fault_appearing_while_running_trips_and_recovers() {
   TEST_ASSERT_TRUE(s.out.okhs);
 }
 
-// 400 V: error 100 ohm/V = 40k, warning 500 ohm/V = 200k. 100k is a warning, OKHS stays high.
+// 400 V: error 150 ohm/V = 60k, warning 500 ohm/V = 200k. 100k is a warning, OKHS stays high.
 static void test_warning_threshold_sets_and_clears_without_touching_okhs() {
   Sim s;
   s.run(15.0f);
@@ -274,7 +274,7 @@ static void test_warning_threshold_sets_and_clears_without_touching_okhs() {
 
 static void test_absolute_thresholds_and_runtime_change() {
   Config c;
-  TEST_ASSERT_FLOAT_WITHIN(1.0f, 40e3f, c.errThreshold(400.0f));
+  TEST_ASSERT_FLOAT_WITHIN(1.0f, 60e3f, c.errThreshold(400.0f));   // default 150 ohm/V
   TEST_ASSERT_FLOAT_WITHIN(1.0f, 200e3f, c.warnThreshold(400.0f));
   c.errAbsOhm = 250e3f;  // warning below error: the warning threshold follows the error one
   TEST_ASSERT_FLOAT_WITHIN(1.0f, 250e3f, c.warnThreshold(400.0f));
@@ -282,7 +282,7 @@ static void test_absolute_thresholds_and_runtime_change() {
   Sim s;
   s.plant.rn = 150e3f;
   s.run(15.0f);
-  TEST_ASSERT_TRUE(s.out.okhs);               // 150k > 40k
+  TEST_ASSERT_TRUE(s.out.okhs);               // 150k > 60k
   Config strict = s.mon.config();
   strict.errAbsOhm = 300e3f;                  // e.g. set over CAN
   s.mon.setConfig(strict);
@@ -425,6 +425,18 @@ static void test_component_faults_do_not_hide_a_real_fault() {
       snprintf(msg, sizeof msg, "fault %d, 30k on %s looked healthy", (int)f, rail == 0 ? "HV+" : "HV-");
       TEST_ASSERT_FALSE_MESSAGE(s.out.okhs, msg);
     }
+  }
+}
+
+// Why the default is 150 ohm/V: one shorted part in either R0 string makes the other rail read ~33 %
+// high and is not detectable while running. A fault right at the regulatory 100 ohm/V must still trip.
+static void test_shorted_r0_part_still_trips_at_regulatory_limit() {
+  for (int side = 0; side < 2; side++) {
+    Sim s;
+    if (side == 0) { s.plant.r0p = 360e3f; s.plant.rp = INFINITY; s.plant.rn = 40e3f; }   // 100 ohm/V on HV-
+    else           { s.plant.r0n = 360e3f; s.plant.rn = INFINITY; s.plant.rp = 40e3f; }   // 100 ohm/V on HV+
+    s.run(40.0f);
+    TEST_ASSERT_FALSE_MESSAGE(s.out.okhs, side == 0 ? "R0P part short hid 100 ohm/V on HV-" : "R0N part short hid 100 ohm/V on HV+");
   }
 }
 
@@ -792,6 +804,7 @@ int main() {
   RUN_TEST(test_two_time_constants_never_false_healthy);
   RUN_TEST(test_both_chassis_wires_broken_is_not_healthy);
   RUN_TEST(test_component_faults_do_not_hide_a_real_fault);
+  RUN_TEST(test_shorted_r0_part_still_trips_at_regulatory_limit);
   RUN_TEST(test_viso_out_of_window_is_device_error);
   RUN_TEST(test_broken_ke_wire_is_earth_fault);
   RUN_TEST(test_broken_e_wire_is_earth_fault_not_perfect_isolation);

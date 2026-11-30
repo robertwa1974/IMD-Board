@@ -172,7 +172,7 @@ pio device monitor -b 115200
 ```
 
 You should see the banner (`IMD fw 2.0 start, ADS1220 ok`), the calibration and settings lines
-(`CFG ... ERR=100/V WARN=500/V MEAN=2 CAN=n/a`), a `$IMD,2,...` frame every 0.5 s and a `# IMD ...`
+(`CFG ... ERR=150/V WARN=500/V MEAN=2 (trips after 2) CAN=n/a`), a `$IMD,2,...` frame every 0.5 s and a `# IMD ...`
 line every second. `LOG OFF` silences the `#` lines. Until both calibration steps are done the frame's
 last field (diag) shows `0080` (not calibrated).
 
@@ -191,9 +191,9 @@ small to resolve); a 22 uF electrolytic from CH to GND should read about 220 nF.
 | 10 k | open | ~1 M | high | 2.5 k | on |
 | 2 k | open | ~200 k | high | 500 | on; warning flag 80 / `warn=1` (right at the 500 ohm/V warning level: may toggle) |
 | 1 k | open | ~100 k | high | 250 | on, `warn=1` |
-| 470 ohm | open | ~47 k | high | 117 | stays on if it was on; does **not** come on from a cold start (needs 125 ohm/V = 50 k): hysteresis |
-| 330 ohm | open | ~33 k | high | 82 | **off** after 2 cycles |
-| open | 330 ohm | high | ~33 k | 82 | **off** |
+| 680 ohm | open | ~68 k | high | 170 | stays on if it was on; does **not** come on from a cold start (needs 187.5 ohm/V = 75 k): hysteresis |
+| 470 ohm | open | ~47 k | high | 117 | **off** after 2 cycles (error threshold 150 ohm/V = 60 k) |
+| open | 470 ohm | high | ~47 k | 117 | **off** |
 
 High values (> ~5 M real) are imprecise by design: the board's own 2.4 M dividers dominate there.
 
@@ -214,7 +214,7 @@ Tick each one; note the status line / frame when something looks wrong.
      what calibration is for), Rdiv ~2.41 M.
    - `CAL` shows `steps=GB`. Remove Rcal.
 5. **Leakage table.** Work down section 5. Rp/Rn should be within a few % (better at the low
-   values). OKHS must drop for the 330 ohm rows and come back once the resistor is removed.
+   values). OKHS must drop for the 470 ohm rows and come back once the resistor is removed.
 6. **Broken chassis wire.** Pull JE: within two cycles `EARTH`, MHS 50 Hz, OKHS off. Refit, it
    recovers. Same with JKE.
 7. **Dead R0 switch.** Unplug the D3 wire and tie 4066 pin 13 to GND: after 3 unsolvable cycles
@@ -236,7 +236,7 @@ Tick each one; note the status line / frame when something looks wrong.
 11. **Thresholds and diagnostics.**
     - 1 k from HVP to CH: `warn=1`, frame flags include 80, OKHS stays on. Remove: it clears.
     - `CFG ERR 150k`: with the 1 k still in (~100 k real) OKHS drops within 2 cycles although
-      100 k is far above 100 ohm/V; `CFG ERR 100/V` restores it. `CFG WARN 400k`, `CFG MEAN 3`: shown
+      100 k is above the default 150 ohm/V (60 k); `CFG ERR 150/V` restores it. `CFG WARN 400k`, `CFG MEAN 3`: shown
       by `CFG`, kept after a reset (power-cycle the Nucleo).
     - Pull the cell: diag `0008` (no HV). Pull the ADS1220 VDD wire: `0001` within a cycle, back when
       reconnected (the firmware retries every 5 s).
@@ -252,7 +252,7 @@ section 3.1b.
 - CAN: PB8 = D15 (RX), PB9 = D14 (TX) to a 3.3 V CAN transceiver module (SN65HVD230 or similar),
   and that to a USB-CAN adapter (CANable / PCAN) at 500 kbit/s, 120 ohm at each end of the short bus.
 - Every second an ID 0x37 frame, 6 bytes: R_ISO kOhm (little-endian), IMC_STATUS, VIFC_STATUS. With
-  the 1 k row: ~100 (0x64 0x00) and IMC_STATUS bit 5 (warning). With 330 ohm: ~33 and bit 0.
+  the 1 k row: ~100 (0x64 0x00) and IMC_STATUS bit 5 (warning). With 470 ohm: ~47 and bit 0.
 - Send ID 0x22 `35 00 00 00 00` (get R_ISO): reply 0x23 `35 <kOhm lo> <kOhm hi> <side> <count>`.
 - Send `28 FA 00 00 00` (error threshold 250 k): reply echoes it, `CFG` shows `ERR=250k`.
   `CA 01 FF FF 00` locks: the same set command now returns `FF E8 03 28 00` (error 1000). `CA 00 00 00 00`
@@ -266,4 +266,4 @@ section 3.1b.
 
 Record Rp/Rn for each row, the CAL result and anything odd in an issue or in `DESIGN_NOTES.md`.
 Once the truck's Y-capacitance is measured (bus-side test), set `maxPhaseMs` from it and repeat the
-healthy and 330 ohm rows with that capacitance scaled onto the bench: C_bench = C_truck x 100.
+healthy and 470 ohm rows with that capacitance scaled onto the bench: C_bench = C_truck x 100.
