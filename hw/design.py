@@ -232,6 +232,7 @@ R("1k", "LED_HB", "LED_HB_A", B)
 part("D", "Device:LED", "yellow", FP_LED, {1: "GND_HV", 2: "LED_HB_A"}, B, note="HV-side heartbeat")
 part("J", "Connector_Generic:Conn_01x05", "SWD (HV side)", "Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical",
      {1: "3V3_HV", 2: "SWDIO_HV", 3: "SWCLK_HV", 4: "NRST_HV", 5: "GND_HV"}, B, ref="J5",
+     mpn="XFCN PZ254V-11-05P (1x5 straight male, 2.54 mm)", lcsc="C492404",
      note="HV-REFERENCED. Program only with the HV connector unplugged")
 
 B = "R0 bridge switches"
@@ -282,7 +283,7 @@ part("J", "Connector_Generic:Conn_01x03", "HV tap", "Connector_Molex:Molex_Micro
      {1: "HV_P", 2: None, 3: "GND_HV"}, B, ref="J3", mpn="Molex 43650-0300", lcsc="C503478",
      note="1 = HV+ (pack side, after pack fuse), 3 = HV-. Inline HV fuses in the harness")
 part("J", "Connector_Generic:Conn_01x02", "Chassis E/KE", "Connector_Molex:Molex_Micro-Fit_3.0_43650-0200_1x02_P3.00mm_Horizontal",
-     {1: "E", 2: "KE"}, B, ref="J4", mpn="Molex 43650-0200 (not at LCSC: Digi-Key/Mouser)",
+     {1: "E", 2: "KE"}, B, ref="J4", mpn="Molex 43650-0200 (exactly -0200: -0201/-0204 are other variants)", lcsc="C192562",
      note="Two SEPARATE wires to chassis (different studs if possible). Never link E and KE on the board")
 
 # --------------------------------------------------------------------------- stand-alone inputs

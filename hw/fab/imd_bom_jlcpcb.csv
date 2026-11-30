@@ -33,14 +33,14 @@ LP5907MFX-3.3,U6,SOT-23-5,C80670,LP5907MFX-3.3/NOPB,1,"Low-noise LDO: MCU, ADC a
 STM32G0B1KBT6,U7,LQFP-32_7x7mm_P0.8mm,C5270165,STM32G0B1KBT6 (standard pinout - NOT the KBT6N alternative pinout),1,FDCAN for the iso165C-compatible CAN interface. LQFP32 pin-compatible with the G031K8 for every pin used
 4.7u,C22,C_0603_1608Metric,C19666,,1,
 yellow,D7,LED_0603_1608Metric,C72038,,1,HV-side heartbeat
-SWD (HV side),J5,PinHeader_1x05_P2.54mm_Vertical,,,1,HAND-SOLDER (not in CPL). HV-REFERENCED. Program only with the HV connector unplugged
+SWD (HV side),J5,PinHeader_1x05_P2.54mm_Vertical,C492404,"XFCN PZ254V-11-05P (1x5 straight male, 2.54 mm)",1,HAND-SOLDER (not in CPL). HV-REFERENCED. Program only with the HV connector unplugged
 120k,"R23,R24,R25,R26,R28,R29,R30,R31",R_1206_3216Metric,C17908,"1206 thick film 1 %, 112 V / 0.1 W per part at 450 V (power-limited to ~173 V)",8,"R23: R0 = 480k, HV+ to chassis; R28: R0 = 480k, chassis to HV-"
 TPSI2140QDWQRQ1,"U8,U9",TI_DWQ0011A_SOIC-11_HV,C19089118,TPSI2140QDWQRQ1,2,"1200 V, 130 ohm, 9 mA VDD when on. SM pin: thermal only, leave unconnected"
 1.2M,"R33,R34,R35,R36,R39,R40,R41,R42,R45,R46,R47,R48",R_1206_3216Metric,C118024,"Yageo RV1206FR-071M2L (high-voltage series, 500 V per part, 112 V at 450 V)",12,R33: Pack voltage HV+ to HV-; R39: Chassis (E) to HV-; R45: Chassis (KE) to HV-: E/KE mismatch = earth-connection fault
 18k,"R37,R43,R49",R_0603_1608Metric,C25810,,3,"1 %: channel gain matching comes from a one-time firmware calibration, not part tolerance"
 ADS1220IPWR,U10,TSSOP-16_4.4x5mm_P0.65mm,C48263,ADS1220IPWR,1,"24-bit, internal 2.048 V ref, PGA bypassed, single-ended vs AVSS. CLK=DGND -> internal osc. REFP0/REFN0/AIN3 floating (SBAS501D 9.1.5)"
 HV tap,J3,Molex_Micro-Fit_3.0_43650-0300_1x03_P3.00mm_Horizontal,C503478,Molex 43650-0300,1,"HAND-SOLDER (not in CPL). 1 = HV+ (pack side, after pack fuse), 3 = HV-. Inline HV fuses in the harness"
-Chassis E/KE,J4,Molex_Micro-Fit_3.0_43650-0200_1x02_P3.00mm_Horizontal,,Molex 43650-0200 (not at LCSC: Digi-Key/Mouser),1,HAND-SOLDER (not in CPL). Two SEPARATE wires to chassis (different studs if possible). Never link E and KE on the board
+Chassis E/KE,J4,Molex_Micro-Fit_3.0_43650-0200_1x02_P3.00mm_Horizontal,C192562,Molex 43650-0200 (exactly -0200: -0201/-0204 are other variants),1,HAND-SOLDER (not in CPL). Two SEPARATE wires to chassis (different studs if possible). Never link E and KE on the board
 BAT54S,"D9,D10,D11",SOT-23,C171786,BAT54S,3,"Clamp to 3V3_LV / GND (load dump, ESD)"
 SRV05-4,U11,SOT-23-6,C2836319,SRV05-4 (MSKSEMI),1,ESD on the J2 UART pins
 ISO1042DWVR,U12,SOIC-8_7.5x5.85mm_P1.27mm,C2671714,ISO1042DWVR (reinforced; not ISO1042B = basic),1,"5 kVrms reinforced, 8.5 mm creepage (DWV). TXD has an internal pull-up: recessive while the MCU resets"

@@ -244,8 +244,9 @@ because its middle pin's copper is removed).
 Before ordering:
 1. Every assembled part has an LCSC number (table `LCSC_GENERIC` in `design.py`, checked 2026-11-26).
    Hand-soldered: J1 (elevated 2x6 male header, length to suit 15 mm standoffs + the 8.5 mm socket),
-   J5 (1x5 header), J4 (Molex 43650-0200: not at LCSC, buy from Digi-Key/Mouser). J2 (C277636) / J3 are at LCSC
-   but through-hole, so they are hand-soldered too (or add them to JLCPCB's THT assembly).
+   J5 (1x5 header, C492404), J4 (Molex 43650-0200, C192562: exactly -0200), J2 (C277636), J3. All are
+   at LCSC except J1, but through-hole, so they are hand-soldered (or add them to JLCPCB's THT
+   assembly). Only J1 has no LCSC number: its pin length depends on the stack height.
 2. JLCPCB rotation check on the CPL preview (SOIC/TSSOP/TSOT orientations).
 3. Look at the 3D renders in `hw/fab/` and the routing in KiCad once yourself. Nothing is routed under
    the TPSI2140s (U8/U9): rule areas forbid tracks and vias between their pad rows on both layers (the
