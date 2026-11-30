@@ -14,3 +14,4 @@ hw/imd_placed.kicad_dru
 hw/fab/gerbers/
 hw/drc.rpt
 hw/fr.log
+hw/review_route.log

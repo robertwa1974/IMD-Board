@@ -33,6 +33,9 @@ PLACED = os.path.join(HERE, "imd_placed.kicad_pcb")
 W, H = 110.0, 66.0          # 76 x 66 over the economizer + 34 mm overhang (HV side)
 NOTCH = (25.0, 51.0, 8.0)          # x0, x1, depth
 BARRIER_X = 39.0
+SLOT_EXT = 1.0                       # isolation slots extend this far past the pin rows
+HOLE_KEEPOUT = {"H1": 4.0, "H3": 4.0}  # copper-free radius around each hole (mm)
+HV_HOLE_KEEPOUT = 8.0                # H2, H4 (economizer grid) and H5, H6 are in the HV domain
 LV_MAX_X, HV_MIN_X = 35.0, 43.0
 
 HV_NETS = ["HV_P", "E", "KE", "R0P_SW", "R0N_SW"] + [f"{s}_{i}" for s in ("R0P", "R0N", "VBUS", "VE", "VKE")
@@ -53,7 +56,7 @@ PLACE = {
     # ---- LV: connectors and input
     "J1": (9.5, 56.0, 90),           # same XY/rotation as economizer J4 (header inserted from below)
     "J2": (9.46, 47.4, 90),          # stand-alone Micro-Fit, mating face to the left edge
-    "D2": (22.5, 41.2, 0), "D1": (22.5, 45.0, 0), "D8": (22.5, 48.8, 0), "C1": (16.8, 42.5, 90), "C2": (16.8, 46.6, 90),
+    "D2": (22.5, 41.2, 0), "D1": (22.5, 45.35, 0), "D8": (22.5, 49.3, 0), "C1": (16.8, 42.5, 90), "C2": (16.8, 46.6, 90),
     # ---- LV: 5 V buck, top-left (H1 keep-out at the corner, J1-latch notch from x 25)
     "U1": (11.5, 5.0, 0), "C5": (11.5, 1.9, 0), "L1": (18.5, 4.6, 0), "D3": (18.0, 10.2, 0),
     "C4": (8.3, 10.0, 90), "R1": (11.5, 9.0, 0), "C3": (11.5, 10.8, 0),
@@ -72,7 +75,7 @@ PLACE = {
     "R14": (12.5, 26.5, 0), "Q1": (16.5, 23.5, 0), "R12": (16.5, 26.5, 0),
     # ---- LV: OKHS driver (y 30..39)
     "Q4": (17.5, 32.3, 0), "R17": (17.5, 35.3, 0), "R18": (17.5, 37.1, 0),
-    "R19": (24.5, 32.8, 0), "D6": (24.5, 37.2, 0), "Q3": (30.5, 33.0, 90), "R16": (30.5, 36.5, 0),
+    "R19": (24.5, 32.8, 0), "D6": (24.5, 37.0, 0), "Q3": (30.5, 33.0, 90), "R16": (30.5, 36.5, 0),
     # ---- LV: stand-alone inputs (J2 pins 7-12): clamps and dividers right of the stacking header,
     # UART protection below it
     "D9": (28.0, 48.2, 0), "D10": (28.0, 52.0, 0), "D11": (28.0, 55.8, 0),
@@ -87,9 +90,10 @@ PLACE = {
     "C32": (46.4, 46.6, 90),         # VCC1 (HV)
     "C33": (31.5, 48.7, 0), "C34": (29.4, 45.2, 0),   # VCC2 (LV): 100n next to pin 8, 1u bulk
     # ---- LV: CAN bus protection / termination, bottom strip (J2 pins 5/6)
-    "D12": (23.5, 59.5, 0), "R60": (29.0, 61.2, 0), "JP1": (29.0, 63.6, 0),
+    "D12": (23.5, 59.5, 0), "R60": (32.5, 61.6, 0), "JP1": (32.5, 63.9, 0),
+    "L2": (26.3, 63.4, 0),           # CAN common-mode choke (ACT45B): ISO1042 side pins 1/2 left
     # ---- HV zone A (x 43..63): supply, MCU, ADC, sense low ends
-    "C12": (46.4, 11.5, 90), "C13": (46.4, 15.5, 90), "C14": (46.4, 23.0, 90), "C16": (46.4, 34.0, 90),
+    "C12": (46.4, 11.5, 90), "C13": (46.4, 15.5, 90), "C35": (46.4, 19.4, 90), "C14": (46.4, 23.3, 90), "C16": (46.4, 34.0, 90),
     "U6": (51, 11.0, 0), "C18": (51, 14.6, 0), "C19": (55.5, 11.0, 90),
     "R20": (59, 11.0, 0), "R21": (59, 12.8, 0), "C20": (59, 14.6, 0),
     "U7": (54, 25.0, 0), "C21": (50, 18.6, 0), "C22": (54, 18.6, 0), "C23": (57.5, 32.5, 0),
@@ -174,7 +178,7 @@ def setup_rules(board):
     for name, net in (("Gnd", "GND"), ("GndHV", "GND_HV")):
         c = pcbnew.NETCLASS(name)
         c.SetClearance(mm(0.2)); c.SetTrackWidth(mm(0.4))
-        c.SetViaDiameter(mm(0.7)); c.SetViaDrill(mm(0.35))
+        c.SetViaDiameter(mm(0.7)); c.SetViaDrill(mm(0.3))   # 0.3 like the other classes: keeps hole-to-hole >= 0.5 mm at minimum copper clearance
         ns.SetNetclass(name, c)
         ns.SetNetclassPatternAssignment(net, name)
     ns.RecomputeEffectiveNetclasses()
@@ -309,7 +313,10 @@ def strip_unused_pad(board, ref, num):
     p.SetNetCode(0)
 
 
-def hole_keepouts(board, radius=4.0, segs=32):
+def hole_keepouts(board, segs=48):
+    """Copper-free circles around the mounting holes. The four in the HV domain (H2, H4, H5, H6) get
+    8 mm: a metal M3 standoff (radius ~3.2 mm) fitted by mistake then sits >= 4.8 mm from HV- copper
+    instead of touching distance (peer review 2026-11-30). Nylon hardware is still the plan."""
     layers = pcbnew.LSET()
     layers.AddLayer(pcbnew.F_Cu)
     layers.AddLayer(pcbnew.B_Cu)
@@ -317,6 +324,7 @@ def hole_keepouts(board, radius=4.0, segs=32):
         if not fp.GetReference().startswith("H"):
             continue
         c = fp.GetPosition()
+        radius = HOLE_KEEPOUT.get(fp.GetReference(), HV_HOLE_KEEPOUT)
         z = pcbnew.ZONE(board)
         z.SetIsRuleArea(True)
         z.SetLayerSet(layers)
@@ -328,6 +336,38 @@ def hole_keepouts(board, radius=4.0, segs=32):
         for i in range(segs):
             a = 2 * math.pi * i / segs
             o.Append(c.x + int(mm(radius) * math.cos(a)), c.y + int(mm(radius) * math.sin(a)))
+        board.Add(z)
+
+
+def under_switch_keepout(board, refs=("U8", "U9")):
+    """No tracks or vias between the pad rows of the TPSI2140s, on either layer (peer review
+    2026-11-30): nothing routed under a part whose switch side swings to pack voltage. The GND_HV pour
+    stays allowed underneath (it is the shield)."""
+    layers = pcbnew.LSET()
+    layers.AddLayer(pcbnew.F_Cu)
+    layers.AddLayer(pcbnew.B_Cu)
+    for ref in refs:
+        fp = board.FindFootprintByReference(ref)
+        cx = pcbnew.ToMM(fp.GetPosition().x)
+        lefts, rights, ys = [], [], []
+        for pd in fp.Pads():
+            bb = pd.GetBoundingBox()
+            l, r = pcbnew.ToMM(bb.GetLeft()), pcbnew.ToMM(bb.GetRight())
+            (lefts if r < cx else rights).append((l, r))
+            ys += [pcbnew.ToMM(bb.GetTop()), pcbnew.ToMM(bb.GetBottom())]
+        x0 = max(r for _, r in lefts) + 0.3
+        x1 = min(l for l, _ in rights) - 0.3
+        y0, y1 = min(ys) - 0.5, max(ys) + 0.5
+        z = pcbnew.ZONE(board)
+        z.SetIsRuleArea(True)
+        z.SetLayerSet(layers)
+        z.SetDoNotAllowZoneFills(False); z.SetDoNotAllowTracks(True); z.SetDoNotAllowVias(True)
+        z.SetDoNotAllowPads(False); z.SetDoNotAllowFootprints(False)
+        z.SetZoneName("no tracks under " + ref)
+        o = z.Outline()
+        o.NewOutline()
+        for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
+            o.Append(mm(x), mm(y))
         board.Add(z)
 
 
@@ -486,17 +526,27 @@ def place():
             fp.Reference().SetVisible(False)
         fp.Value().SetVisible(False)
     outline(board)
+    # Slots run past both ends of each part's pin rows (peer review 2026-11-30): with a shorter slot
+    # the end pins only have the plain pad-to-pad gap (7.25 mm under the SOIC-16W parts). U3's slot
+    # stops 0.8 mm short of the J1-latch notch above it.
     for ref in ("U3", "U4", "U5", "U12"):
         fp = board.FindFootprintByReference(ref)
         c = fp.GetPosition()
-        h = 7.0 if ref not in ("U5", "U12") else 3.0
-        slot(board, pcbnew.ToMM(c.x), pcbnew.ToMM(c.y) - h / 2, pcbnew.ToMM(c.y) + h / 2)
+        ys = []
+        for pd in fp.Pads():
+            bb = pd.GetBoundingBox()
+            ys += [pcbnew.ToMM(bb.GetTop()), pcbnew.ToMM(bb.GetBottom())]
+        r = 0.75                                     # slot half-width (1.5 mm cutter)
+        top = max(min(ys) - SLOT_EXT, NOTCH[2] + 0.8)
+        bot = max(ys) + SLOT_EXT
+        slot(board, pcbnew.ToMM(c.x), top + r, bot - r)
     strip_unused_pad(board, "J3", 2)
     hole_keepouts(board)
+    under_switch_keepout(board)
     barrier_keepout(board)
     hv_routes(board)
     # Silkscreen
-    silk(board, "LV", 25.0, 63.0, 1.5)
+    silk(board, "LV", 12.0, 64.8, 1.5)
     silk(board, "HV  DANGER  450 V", 56.0, 63.5, 1.5)
     silk(board, "HV+", 97.0, 10.0, 0.9)
     silk(board, "HV-", 97.0, 20.0, 0.9)

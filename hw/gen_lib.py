@@ -4,6 +4,8 @@ Pinouts were taken from the TI datasheets:
   UCC12050     SNVSB38D (Jan 2021), DVE SOIC-16 wide, Table 5-1
   TPSI2140-Q1  SLVSFR3B (Jun 2023), DWQ SOIC-11, Table 5.1 and DWQ0011A land pattern (HV option)
   ISO1042      SLLSEY3 (DWV SOIC-8 pin functions)
+  ACT45B       TDK ACT45B data sheet (EIA 1812 CAN choke): layout recommendation IND0996-P, pads
+               1.35 x 0.9 mm at x +/-2.275, y +/-1.25; pins 1 / 2 left, 4 / 3 right, windings 1-4, 2-3
   STM32G0B1KBTx  ST open pin data STM32G0B1K(B-C-E)Tx.xml (LQFP32 standard pinout; KiCad 10 has
                  no G0B1 LQFP32 symbol). Pin-for-pin identical to the STM32G031K8Tx on every pin used.
 """
@@ -119,6 +121,15 @@ SYMBOLS = [
                ("bidirectional", 6, "CANL", "R", -1.27),
                ("power_in", 5, "GND2", "R", -3.81),
            ]),
+    symbol("ACT45B", "L", "ACT45B-510-2P", "imd:TDK_ACT45B",
+           "https://www.tdk-electronics.tdk.com/inf/30/ds/act45b.pdf",
+           "CAN bus common-mode choke, 51 uH, 200 mA, AEC-Q200, EIA 1812",
+           5.08, 3.81, [
+               ("passive", 1, "1", "L", 1.27),
+               ("passive", 2, "2", "L", -1.27),
+               ("passive", 4, "4", "R", 1.27),
+               ("passive", 3, "3", "R", -1.27),
+           ], barrier_line=False),
     symbol("STM32G0B1KBTx", "U", "STM32G0B1KBT6", "Package_QFP:LQFP-32_7x7mm_P0.8mm",
            "https://www.st.com/resource/en/datasheet/stm32g0b1kb.pdf",
            "Arm Cortex-M0+ MCU, 128 kB flash, 144 kB RAM, FDCAN, LQFP32 (standard pinout)",
@@ -185,6 +196,38 @@ def dwq0011a():
         f.write(dump(fp) + "\n")
 
 
+def act45b():
+    """TDK ACT45B (EIA 1812 CAN common-mode choke), layout recommendation IND0996-P:
+    pads 1.35 x 0.9 mm, 3.2 mm gap / 5.9 mm overall in x, 1.6 mm gap / 3.4 mm overall in y.
+    Pin 1 top-left, 2 bottom-left, 3 bottom-right, 4 top-right (windings 1-4 and 2-3)."""
+    name = "TDK_ACT45B"
+    cx, cy = 2.275, 1.25
+    pads = []
+    for num, x, y in ((1, -cx, -cy), (2, -cx, cy), (3, cx, cy), (4, cx, -cy)):
+        pads.append([S("pad"), str(num), S("smd"), S("roundrect"), [S("at"), x, y], [S("size"), 1.35, 0.9],
+                     [S("layers"), "F.Cu", "F.Paste", "F.Mask"], [S("roundrect_rratio"), 0.1],
+                     [S("uuid"), uid(name, "pad", num)]])
+    bx, by = 2.25, 1.6          # body 4.5 x 3.2
+    fp = [S("footprint"), name, [S("version"), 20241229], [S("generator"), "imd_gen"], [S("layer"), "F.Cu"],
+          [S("descr"), "TDK ACT45B CAN common-mode choke, EIA 1812, TDK layout recommendation IND0996-P"],
+          [S("tags"), "common mode choke CAN ACT45B 1812"],
+          [S("property"), "Reference", "REF**", [S("at"), 0, -2.8, 0], [S("layer"), "F.SilkS"],
+           [S("uuid"), uid(name, "ref")], [S("effects"), [S("font"), [S("size"), 1, 1], [S("thickness"), 0.15]]]],
+          [S("property"), "Value", name, [S("at"), 0, 2.8, 0], [S("layer"), "F.Fab"],
+           [S("uuid"), uid(name, "val")], [S("effects"), [S("font"), [S("size"), 1, 1], [S("thickness"), 0.15]]]],
+          [S("attr"), S("smd")],
+          *rect(-bx, -by, bx, by, "F.Fab", 0.1, "fab"),
+          line(-1.3, -by - 0.11, 1.3, -by - 0.11, "F.SilkS", 0.12, "s1"),
+          line(-1.3, by + 0.11, 1.3, by + 0.11, "F.SilkS", 0.12, "s2"),
+          line(-3.2, -1.7, -3.2, -0.8, "F.SilkS", 0.12, "pin1"),
+          *rect(-3.2, -1.95, 3.2, 1.95, "F.CrtYd", 0.05, "crt"),
+          *pads]
+    d = os.path.join(HERE, "imd.pretty")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, name + ".kicad_mod"), "w", encoding="utf-8") as f:
+        f.write(dump(fp) + "\n")
+
+
 def write_lib_tables():
     with open(os.path.join(HERE, "sym-lib-table"), "w") as f:
         f.write('(sym_lib_table\n  (version 7)\n  (lib (name "imd")(type "KiCad")(uri "${KIPRJMOD}/imd.kicad_sym")(options "")(descr "IMD board parts"))\n)\n')
@@ -195,5 +238,6 @@ def write_lib_tables():
 if __name__ == "__main__":
     write_symbols()
     dwq0011a()
+    act45b()
     write_lib_tables()
-    print("wrote imd.kicad_sym, imd.pretty (DWQ0011A), lib tables")
+    print("wrote imd.kicad_sym, imd.pretty (DWQ0011A, ACT45B), lib tables")

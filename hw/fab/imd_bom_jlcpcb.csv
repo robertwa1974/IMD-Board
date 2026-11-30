@@ -2,8 +2,8 @@ Comment,Designator,Footprint,LCSC Part #,MPN,Qty,Notes
 Stack header 2x6,J1,PinHeader_2x06_P2.54mm_Vertical,,"2x6 elevated male header, 2.54 mm (length to suit 15 mm standoffs + 8.5 mm socket)",1,HAND-SOLDER (not in CPL). Footprint on top side at the same XY/rotation as economizer J4; header inserted from below
 Micro-Fit 2x6,J2,Molex_Micro-Fit_3.0_43045-1200_2x06_P3.00mm_Horizontal,C277636,Molex 43045-1200,1,"HAND-SOLDER (not in CPL). 1 +12V, 2/10 GND, 3 MHS, 4 OKHS, 5 CANL, 6 CANH, 7 CONT1, 8 CONT2, 9 INHIBIT (12 V level), 11 UART into IMD, 12 UART from IMD (3.3 V). CAN is also used when stacked"
 SS14,"D1,D8",D_SMA,C2480,SS14,2,"D1: Stack input. With D8: diode-OR, so J2 can never back-feed the economizer 12V_PROT; D8: Stand-alone input (J2), reverse polarity; diode-OR with D1"
-SMAJ24A,D2,D_SMA,C3001960,SMAJ24A (unidirectional TVS),1,Load-dump clamp for stand-alone use (economizer already clamps when stacked)
-10u 50V,"C1,C10,C12",C_1206_3216Metric,C13585,,3,C10: At VINP pin 3 / GNDP pin 2. 1206 50 V: keeps most of 10 uF at 5 V bias; C12: At VISO pin 14 / GNDS pin 15. 1206 50 V: keeps most of 10 uF at 5 V bias
+SMBJ26A,D2,D_SMB,C315992,"Littelfuse SMBJ26A (unidirectional TVS, 600 W): VBR >= 28.9 V survives a 24 V jump start, clamps <= 42.1 V (LMR14206 abs max 45 V)",1,Load-dump clamp for stand-alone use (economizer already clamps when stacked)
+10u 50V,"C1,C10,C12,C35",C_1206_3216Metric,C13585,,4,C10: At VINP pin 3 / GNDP pin 2. 1206 50 V: keeps most of 10 uF at 5 V bias; C12: At VISO pin 14 / GNDS pin 15. 1206 50 V: keeps most of 10 uF at 5 V bias; C35: Parallel to the VISO output capacitor: >= 5 uF effective with margin
 100n 50V,C2,C_0603_1608Metric,C14663,,1,
 LMR14206XMK,U1,TSOT-23-6,C2071127,LMR14206XMKE/NOPB,1,"4.5-42 V in, 1.25 MHz, 0.6 A. Values from datasheet Fig. 10 (5 V out)"
 100k,"R1,R8,R9,R10,R11,R12,R16,R27,R32,R51",R_0603_1608Metric,C25803,,10,R1: Datasheet: 100k from supply when SHDN may see >42 V; R8: Stand-alone: open = not closed; R10: Stand-alone: open = measure; R11: UART idle high when no economizer; R12: Off while LV logic is unpowered; R16: Off while LV logic is unpowered; R27: Switch off during MCU reset; R32: Switch off during MCU reset; R51: ADC deselected during MCU reset
@@ -34,9 +34,9 @@ STM32G0B1KBT6,U7,LQFP-32_7x7mm_P0.8mm,C5270165,STM32G0B1KBT6 (standard pinout - 
 4.7u,C22,C_0603_1608Metric,C19666,,1,
 yellow,D7,LED_0603_1608Metric,C72038,,1,HV-side heartbeat
 SWD (HV side),J5,PinHeader_1x05_P2.54mm_Vertical,,,1,HAND-SOLDER (not in CPL). HV-REFERENCED. Program only with the HV connector unplugged
-120k,"R23,R24,R25,R26,R28,R29,R30,R31",R_1206_3216Metric,C17908,"1206 thick film 1 %, 200 V rated (112 V per part at 450 V)",8,"R23: R0 = 480k, HV+ to chassis; R28: R0 = 480k, chassis to HV-"
+120k,"R23,R24,R25,R26,R28,R29,R30,R31",R_1206_3216Metric,C17908,"1206 thick film 1 %, 112 V / 0.1 W per part at 450 V (power-limited to ~173 V)",8,"R23: R0 = 480k, HV+ to chassis; R28: R0 = 480k, chassis to HV-"
 TPSI2140QDWQRQ1,"U8,U9",TI_DWQ0011A_SOIC-11_HV,C19089118,TPSI2140QDWQRQ1,2,"1200 V, 130 ohm, 9 mA VDD when on. SM pin: thermal only, leave unconnected"
-1.2M,"R33,R34,R35,R36,R39,R40,R41,R42,R45,R46,R47,R48",R_1206_3216Metric,C22107,"1206 thick film 1 %, 200 V rated (112 V per part at 450 V)",12,R33: Pack voltage HV+ to HV-; R39: Chassis (E) to HV-; R45: Chassis (KE) to HV-: E/KE mismatch = earth-connection fault
+1.2M,"R33,R34,R35,R36,R39,R40,R41,R42,R45,R46,R47,R48",R_1206_3216Metric,C118024,"Yageo RV1206FR-071M2L (high-voltage series, 500 V per part, 112 V at 450 V)",12,R33: Pack voltage HV+ to HV-; R39: Chassis (E) to HV-; R45: Chassis (KE) to HV-: E/KE mismatch = earth-connection fault
 18k,"R37,R43,R49",R_0603_1608Metric,C25810,,3,"1 %: channel gain matching comes from a one-time firmware calibration, not part tolerance"
 ADS1220IPWR,U10,TSSOP-16_4.4x5mm_P0.65mm,C48263,ADS1220IPWR,1,"24-bit, internal 2.048 V ref, PGA bypassed, single-ended vs AVSS. CLK=DGND -> internal osc. REFP0/REFN0/AIN3 floating (SBAS501D 9.1.5)"
 HV tap,J3,Molex_Micro-Fit_3.0_43650-0300_1x03_P3.00mm_Horizontal,C503478,Molex 43650-0300,1,"HAND-SOLDER (not in CPL). 1 = HV+ (pack side, after pack fuse), 3 = HV-. Inline HV fuses in the harness"
@@ -46,3 +46,4 @@ SRV05-4,U11,SOT-23-6,C2836319,SRV05-4 (MSKSEMI),1,ESD on the J2 UART pins
 ISO1042DWVR,U12,SOIC-8_7.5x5.85mm_P1.27mm,C2671714,ISO1042DWVR (reinforced; not ISO1042B = basic),1,"5 kVrms reinforced, 8.5 mm creepage (DWV). TXD has an internal pull-up: recessive while the MCU resets"
 120,R60,R_0603_1608Metric,C22787,,1,Bus termination: close JP1 only if this node is at a bus end
 SZNUP2105L,D12,SOT-23,C233494,SZNUP2105LT1G,1,24 V CAN ESD / transient protection (automotive)
+ACT45B-510-2P,L2,TDK_ACT45B,C76584,TDK ACT45B-510-2P-TL003,1,"CAN common-mode choke, windings 1-4 and 2-3"

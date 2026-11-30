@@ -54,13 +54,22 @@ def C(value, a, b, block, fp=FP_C0603, note="", dnp=False):
     return part("C", "Device:C", value, fp, {1: a, 2: b}, block, note=note, dnp=dnp)
 
 
+# 112 V per part at 450 V. The 1.2M sense strings use Yageo's high-voltage RV series (500 V per part
+# instead of 200 V): margin for transients and contamination. For 120k a 1206 is power-limited to
+# ~173 V whatever the series (sqrt(0.25 W x 120k)); the R0 parts see 112 V / 0.1 W, so they stay.
+HV_STRING_MPN = {
+    "1.2M": "Yageo RV1206FR-071M2L (high-voltage series, 500 V per part, 112 V at 450 V)",
+    "120k": "1206 thick film 1 %, 112 V / 0.1 W per part at 450 V (power-limited to ~173 V)",
+}
+
+
 def hv_string(top, bottom, value, n, block, prefix, note, dnp=False):
     """n equal 1206 resistors in series: no single short makes a low-impedance path,
     and each part sees only 1/n of the voltage."""
     nodes = [top] + [f"{prefix}_{i}" for i in range(1, n)] + [bottom]
     for i in range(n):
         R(value, nodes[i], nodes[i + 1], block, FP_R1206, note=note if i == 0 else "", dnp=dnp,
-          mpn="1206 thick film 1 %, 200 V rated (112 V per part at 450 V)")
+          mpn=HV_STRING_MPN.get(value, "1206 thick film 1 %"))
 
 
 # =========================================================================== LV side
@@ -94,7 +103,9 @@ part("D", "Diode:SS14", "SS14", FP_SMA, {1: "VLV", 2: "12V_STACK"}, B, mpn="SS14
      note="Stack input. With D8: diode-OR, so J2 can never back-feed the economizer 12V_PROT")
 part("D", "Diode:SS14", "SS14", FP_SMA, {1: "VLV", 2: "12V_J2"}, B, mpn="SS14", lcsc="C2480", ref="D8",
      note="Stand-alone input (J2), reverse polarity; diode-OR with D1")
-part("D", "Device:D_Zener", "SMAJ24A", FP_SMA, {1: "VLV", 2: "GND"}, B, mpn="SMAJ24A (unidirectional TVS)", lcsc="C3001960",
+part("D", "Device:D_Zener", "SMBJ26A", "Diode_SMD:D_SMB", {1: "VLV", 2: "GND"}, B,
+     mpn="Littelfuse SMBJ26A (unidirectional TVS, 600 W): VBR >= 28.9 V survives a 24 V jump start, "
+         "clamps <= 42.1 V (LMR14206 abs max 45 V)", lcsc="C315992",
      note="Load-dump clamp for stand-alone use (economizer already clamps when stacked)")
 C("10u 50V", "VLV", "GND", B, FP_C1206)
 C("100n 50V", "VLV", "GND", B)
@@ -300,7 +311,7 @@ part("U", "Power_Protection:SRV05-4", "SRV05-4", "Package_TO_SOT_SMD:SOT-23-6",
 B = "CAN (barrier)"
 part("U", "imd:ISO1042DWV", "ISO1042DWVR", "Package_SO:SOIC-8_7.5x5.85mm_P1.27mm",
      {1: "3V3_HV", 2: "CAN_TX_HV", 3: "CAN_RX_HV", 4: "GND_HV",
-      8: "5V_LV", 7: "CANH", 6: "CANL", 5: "GND"}, B,
+      8: "5V_LV", 7: "CANH_ISO", 6: "CANL_ISO", 5: "GND"}, B,
      mpn="ISO1042DWVR (reinforced; not ISO1042B = basic)", lcsc="C2671714",
      note="5 kVrms reinforced, 8.5 mm creepage (DWV). TXD has an internal pull-up: recessive while the MCU resets")
 C("100n", "3V3_HV", "GND_HV", B, note="VCC1")
@@ -312,6 +323,17 @@ part("JP", "Jumper:SolderJumper_2_Open", "TERM", "Jumper:SolderJumper-2_P1.3mm_O
      {1: "CAN_TERM", 2: "CANL"}, B, ref="JP1", note="Open = no termination (default)")
 part("D", "Power_Protection:SZNUP2105L", "SZNUP2105L", FP_SOT23, {1: "CANH", 2: "CANL", 3: "GND"}, B,
      mpn="SZNUP2105LT1G", lcsc="C233494", note="24 V CAN ESD / transient protection (automotive)")
+
+# Common-mode choke between the transceiver and the bus protection (peer review 2026-11-30):
+# immunity against inverter common-mode noise on the harness. 51 uH, 200 mA, AEC-Q200.
+part("L", "imd:ACT45B", "ACT45B-510-2P", "imd:TDK_ACT45B",
+     {1: "CANH_ISO", 4: "CANH", 2: "CANL_ISO", 3: "CANL"}, "CAN bus (LV side)",
+     mpn="TDK ACT45B-510-2P-TL003", lcsc="C76584", note="CAN common-mode choke, windings 1-4 and 2-3")
+
+# 6. Second VISO output capacitor (peer review 2026-11-30): 10 uF 50 V X5R keeps ~7 uF at 5 V bias,
+# TI asks for 5-20 uF effective. Two in parallel: ~14 uF, margin for tolerance and temperature.
+C("10u 50V", "VISO_HV", "GND_HV", "Isolated power (barrier)", FP_C1206,
+  note="Parallel to the VISO output capacitor: >= 5 uF effective with margin")
 
 # --------------------------------------------------------------------------- mechanical
 # H1-H4 on the economizer's 69 x 59 grid; H5/H6 support the 34 mm overhang on the HV side.
@@ -340,7 +362,7 @@ LCSC_GENERIC = {
     ("120", FP_R0603): "C22787",         # B
     ("18k", FP_R0603): "C25810",         # B
     ("5.6k", FP_R0603): "C23189",        # B
-    ("1.2M", FP_R1206): "C22107",        #    Uni-Royal 1 % 200 V
+    ("1.2M", FP_R1206): "C118024",       #    Yageo RV1206FR-071M2L, 1 %, 500 V high-voltage series
     ("120k", FP_R1206): "C17908",        #    Uni-Royal 1 % 200 V
     ("470 1W", FP_R2512): "C351718",     #    RESI 1 % 1 W
     ("green", FP_LED): "C72043",

@@ -17,7 +17,7 @@ kicad-cli sch export pdf -o imd_schematic.pdf imd.kicad_sch
 Same scripts and conventions as the economizer repo. `design.py` also refuses any non-barrier part
 that touches both the LV and HV domains.
 
-State at writing (2026-11-29, CAN added): 141 symbols, 90 nets, netlist matches design.py, ERC 0 violations.
+State at writing (2026-11-30, peer-review fixes): 143 symbols, 92 nets, netlist matches design.py, ERC 0 violations.
 
 ## Domains
 
@@ -28,7 +28,10 @@ State at writing (2026-11-29, CAN added): 141 symbols, 90 nets, netlist matches 
 | E/KE | chassis (separate wires) | Reaches the HV domain only through MOhm strings and the R0 switches |
 
 Barrier parts: U3 UCC12050 (power), U4 ISO7763F, U5 ISO7721, U12 ISO1042 (CAN), and the two TPSI2140
-(switch side vs primary side). All have >= 8 mm creepage across the body.
+(switch side vs primary side). Package creepage >= 8 mm. On the PCB the pad-to-pad gap under the
+SOIC-16W parts (U3, U4) is 7.25 mm, 8.85 mm under the SOIC-8W parts (U5, U12) and 8.1 mm across the
+TPSI2140s; milled slots that run past both ends of every barrier pin row make the surface path longer
+than that (section "PCB").
 
 ## Changes from HANDOFF.md
 
@@ -48,7 +51,10 @@ Barrier parts: U3 UCC12050 (power), U4 ISO7763F, U5 ISO7721, U12 ISO1042 (CAN), 
 Each: 4 x 1.2 MOhm 1206 + 18 kOhm 0.1 % bottom + 1 k / 100 nF anti-alias.
 
 - Full scale = 2.048 V x 4.818 M / 18 k = **548 V**. 400 V reads 1.49 V.
-- 112 V per 1206 at 450 V; use parts rated >= 200 V each. One shorted part still leaves >= 3.6 MOhm.
+- 112 V per 1206 at 450 V. The 1.2M sense strings use Yageo's high-voltage RV1206 series (500 V per
+  part, C118024) for margin against transients and contamination. The 120k R0 parts are 1206 thick
+  film: at 120k any 1206 is power-limited to ~173 V (sqrt(0.25 W x 120k)) and they see 112 V / 0.1 W.
+  One shorted part still leaves >= 3.6 MOhm.
 - RC corner ~90 Hz (18 k || 4.8 M with 1 k + 100 nF). Inverter noise filtering is mostly digital.
 - No input clamps: a failed bottom resistor still leaves 4.8 MOhm in series (<= 94 uA into the ADC's
   ESD structure), so a clamp's leakage error (uA x 18 k = several mV) would cost more than it saves.
@@ -101,9 +107,13 @@ All of these are bits of the diagnostic word in the UART frame and on CAN (secti
   oscillator; ~SYNC_OK (pin 5, open-drain diagnostic) deliberately unconnected. Datasheet: 1697 VDC
   working, ~3.5 pF barrier, no-load input 50 mA at 5 V.
   Input and output caps (C10, C12) are 1206 10 uF 50 V X5R: an 0805 10 uF loses roughly half its value
-  at 5 V bias, and the datasheet asks for a real 10 uF on each side.
+  at 5 V bias, and the datasheet asks for a real 10 uF on each side. The output has a second one in
+  parallel (C35): one keeps ~7 uF at 5 V bias against TI's 5-20 uF effective, two give ~14 uF.
 - **12 V input**: the stacking header (12V_STACK, via D1) and the stand-alone J2 (12V_J2, via D8) are
   diode-ORed into VLV, so connecting both can never back-feed the economizer's 12V_PROT through its PTC.
+  D2 clamps VLV: SMBJ26A (600 W, breakdown >= 28.9 V, clamp <= 42.1 V). It survives a 24 V jump start
+  (ISO 16750-2) and keeps the LMR14206 under its 45 V absolute maximum; the SMAJ24A it replaced
+  (breakdown 26.7 V) would have conducted, and failed, on a jump start.
 - **ISO7763F** (U4): 3 channels HV->LV (MHS, OKHS, IMD_OK) and 3 LV->HV (CONT1, CONT2, INHIBIT).
   F suffix = outputs default LOW when the other side is dead, so a dead HV side gives MHS = no
   signal, OKHS = low, IMD_OK = low. 1500 Vrms / 2121 VDC working.
@@ -169,7 +179,10 @@ G0B1 LQFP32 symbol, so `gen_lib.py` makes one from the pin data.
 | J4 | Micro-Fit 3.0 1x2 | E, KE: two separate wires to chassis |
 | J5 | 1x5 2.54 mm | SWD (HV side) |
 
-HV tap leads get inline fuses in the harness (>= 1000 VDC rated, <= 1 A; **choose part**).
+HV tap leads get a fuse each in the harness, as close to the tap point as possible (a fuse protects
+the wire after it): 10 x 38 mm gPV, 1 A, 1000 V DC. Suggested: Eaton Bussmann PV-1A10F (50 kA breaking)
+or Littelfuse 0SPF001.T (20 kA), in DIN-rail holders (Bussmann CHPV1U, Littelfuse LPHV001). Wire from
+the fuses to J3 with >= 600 V insulation; the E/KE leads need no fuse.
 
 ## PCB (rev A, first pass)
 
@@ -185,10 +198,15 @@ because its middle pin's copper is removed).
 
 - **110 x 66 mm**: the economizer's 76 x 66 plus a 34 mm overhang on the right (HV side). Same four M3
   holes (69 x 59 grid) and stacking-header position as the economizer; two extra holes (H5, H6) support
-  the overhang. **H2, H4, H5, H6 are in the HV domain: nylon standoffs and screws.**
+  the overhang. **H2, H4, H5, H6 are in the HV domain: nylon standoffs and screws.** Each has an 8 mm
+  copper-free radius on both layers, so a metal standoff (radius ~3.2 mm) fitted by mistake still sits
+  >= 4.8 mm from HV- copper instead of touching it. H1/H3 (LV side) keep 4 mm.
 - Notch over the economizer's J1 latch: x 25..51, y 0..8.
 - **LV | barrier | HV**: LV x < 35, copper-free gap x 35..43 (keep-out area), barrier parts centred on
-  x = 39 with milled 1.5 mm slots under them. All barrier parts have >= 8 mm creepage.
+  x = 39 with milled 1.5 mm slots under them. The slots run 1 mm past both ends of each part's pin
+  rows (U3's stops 0.8 mm short of the notch above it), so the end pins cannot take the short way
+  around: the surface path is longer than the pad-to-pad gap (7.25 mm under U3/U4, 8.85 mm under
+  U5/U12). Conformal-coat the slot walls with the rest of the HV side.
 - HV zone A (x 43..63): LDO, MCU, ADC, sense low ends. Zone B: two TPSI2140, the five HV strings as
   horizontal rows (HV end on the right), HV connectors on the right edge.
 - **J3 (HV+/HV-) and J4 (E/KE) on the right edge**, facing out; J3's unused middle position has no copper,
@@ -210,8 +228,9 @@ because its middle pin's copper is removed).
   Measured (2026-11-26, again 2026-11-29 after adding CAN): bottom layer exactly 3.50 mm from the
   GND_HV pour at all three pins; top layer 4.5-6.9 mm; E-KE 1.50 mm (rule 1.0 mm); no HV-net vias.
 - CAN: U12 (ISO1042) in the barrier column under U5, with its own milled slot; C32 (VCC1) on the HV
-  side, C33/C34 (VCC2) on the LV side. Bus protection in the bottom LV strip: D12 (SZNUP2105L, 24 V
-  CAN TVS), R60 120 ohm + JP1 (solder jumper, open by default) as switchable termination. The
+  side, C33/C34 (VCC2) on the LV side. Bus side in the bottom LV strip: L2 (TDK ACT45B-510-2P
+  common-mode choke, between the ISO1042 and the bus), D12 (SZNUP2105L, 24 V CAN TVS), R60 120 ohm +
+  JP1 (solder jumper, open by default) as switchable termination. The
   divider column R52-R57 moved to a vertical stack (x 32) to make room.
 - HV tracks are hand-placed and locked in `gen_pcb.py` (`hv_routes`); the autorouter sees them as
   obstacles. The low end of each string gets a locked escape stub + via.
@@ -228,8 +247,9 @@ Before ordering:
    J5 (1x5 header), J4 (Molex 43650-0200: not at LCSC, buy from Digi-Key/Mouser). J2 (C277636) / J3 are at LCSC
    but through-hole, so they are hand-soldered too (or add them to JLCPCB's THT assembly).
 2. JLCPCB rotation check on the CPL preview (SOIC/TSSOP/TSOT orientations).
-3. Look at the 3D renders in `hw/fab/` and the routing in KiCad once yourself. Known compromise: one
-   low-voltage divider trace (VKE_DIV) runs on top under the body of U9, 2.6 mm from its HV pad.
+3. Look at the 3D renders in `hw/fab/` and the routing in KiCad once yourself. Nothing is routed under
+   the TPSI2140s (U8/U9): rule areas forbid tracks and vias between their pad rows on both layers (the
+   GND_HV pour may pass underneath as a shield).
 4. Check stock on the day: UCC12050 (C504571) had only ~40-120 pieces; also the STM32G0B1KBT6
    (C5270165, make sure it is not the KBT6N) and the ISO1042DWVR (C2671714).
 5. JP1 (CAN termination) is bare copper: close it with solder only if the IMD is at an end of the bus.
@@ -393,8 +413,8 @@ already supports an iso165C (or iso165C-1) should work unchanged. Definition and
 and is not emulated: `lib/imd_core/imd_iso165.h`. Source for the message set: the Bender iso165C
 manual, cross-checked against the open-source TesLorean IsolationMonitorBender sketch.
 
-Hardware: FDCAN1 (PB8/PB9) -> ISO1042 across the barrier -> CANH/CANL on **J2 pins 6/5**, with a
-24 V CAN TVS and a 120 ohm termination behind solder jumper JP1 (open by default; close it only at a
+Hardware: FDCAN1 (PB8/PB9) -> ISO1042 across the barrier -> common-mode choke (ACT45B, 51 uH) ->
+CANH/CANL on **J2 pins 6/5**, with a 24 V CAN TVS and a 120 ohm termination behind solder jumper JP1 (open by default; close it only at a
 bus end). The bus side is powered from the board's own 5 V, referenced to vehicle ground.
 
 Checked against the foxBMS 2 iso165C driver (BSD-3-Clause, a real client of the device): same IDs,
@@ -472,8 +492,8 @@ relays for this; this board cannot (the CAN "relay" commands only stop measuring
 insulation-resistance (megger, e.g. the VC60B+) or dielectric (hi-pot) test of the pack or HV
 harness, unplug J3** (and J4 if the test is between chassis and anything else):
 - with the board connected, the megger reads the board's own 2.4 MOhm, not the vehicle insulation;
-- a 1000 V megger puts 1000 V across strings rated for ~800 V (4 x 200 V) and drives the 18k divider
-  bottoms (ADC inputs) above their limit;
+- a 1000 V megger drives the 18k divider bottoms (ADC inputs) far above their limit, and puts
+  1000 V across the R0 strings (4 x 120k, ~700 V between them);
 - a hi-pot test can destroy the board and is not covered by the creepage design.
 Plug J3 back in afterwards and check the status line shows a fresh, normal reading.
 
@@ -568,12 +588,39 @@ preferred.
 Mounting stand-alone: the bottom-layer pour is at HV- potential. Mount on >= 10 mm nylon standoffs on
 all six holes, never flat on metal; an insulating sheet under the board is cheap insurance.
 
+## Peer review (2026-11-30)
+
+An external review of rev A before ordering. Adopted:
+
+| Finding | Change |
+|---|---|
+| Barrier slots shorter than the pin rows; pad gap under U3/U4 only 7.25 mm (the notes claimed 8 mm) | Slots extended 1 mm past both ends of every barrier pin row; notes corrected |
+| H2/H4 (and H5/H6) in the GND_HV pour: one metal standoff away from HV- touching hardware | 8 mm copper-free radius around all four HV-domain holes, both layers |
+| SMAJ24A on VLV conducts on a 24 V jump start | SMBJ26A (breakdown >= 28.9 V, clamp <= 42.1 V) |
+| 200 V 1206 parts in the HV strings: thin margin | 1.2M sense strings in Yageo RV1206 (500 V); 120k R0 parts unchanged (power-limited at any rating) |
+| Sense trace (VKE_DIV) routed under U9 | Rule areas: no tracks / vias under U8 and U9 on either layer |
+| UCC12050 output: ~7 uF effective against a 5 uF minimum | Second 10 uF in parallel (C35) |
+| No common-mode choke on CAN near a traction inverter | TDK ACT45B between the ISO1042 and the bus |
+
+Not adopted, and why:
+
+| Recommendation | Reason |
+|---|---|
+| Y1 safety capacitors across the barrier (GND to GND_HV) next to the UCC12050 | They would tie HV- to chassis at high frequency, coupling the inverter's common-mode noise into the 12 V side, and sit inside the 8 mm barrier gap. Barrier stitching is an EMC-compliance measure (CISPR 25); this board has no compliance target and its HV domain carries no fast edges besides the UCC12050 itself. Can be revisited if the truck shows interference. |
+| On-board 1000 V fuse at J3 pin 1 | A fuse protects the wire downstream of it, so it belongs at the tap point: the harness fuses (2 x 1 A 1000 V DC gPV, section "Connectors"). An on-board one would duplicate them, and the parts that break pack fault currents at 1000 V DC are 10 x 38 mm. |
+| Extra clamping for a broken HV- lead (GND_HV floating) | Worked through: the 4.8 MOhm strings limit current into the ADS1220 inputs to ~30-80 uA against its +/-10 mA absolute maximum (SBAS501D 6.1). The firmware reports it (VBUS ~0: device error, diag 0008). SWD is HV-referenced anyway (program with J3 unplugged). |
+| Bus-side divider on AIN3 for contactor weld detection, "at zero cost" | Not zero cost: a fifth HV string, a new HV connector and its clearances. Out of scope while the IMD is monitor-only; contactor state is the economizer's job. Later revision if wanted. |
+| Split termination (2 x 60.4 ohm + 4.7 nF) | Termination is provided elsewhere on the truck bus; JP1 stays open. |
+| Ferrite bead ahead of the buck to keep 1.25 MHz ripple off MHS/OKHS | MHS/OKHS are 10-50 Hz PWM / DC levels into the VCU's input filtering; tens of mV of 1.25 MHz on a ~10 V level do not change what it reads. |
+| Barrier creepage of 9-10 mm for reinforced insulation | Those figures come from IEC 60664-1's general material-group columns; for printed-board surfaces the standard has a separate, smaller column (2.5 mm basic at 500 V, PD2). Both remain marked "verify" (item 3 below). The board's answer is the slots past the pin rows plus conformal coating of the HV side (which lowers the pollution degree), not wider-body isolators. |
+| Check that a J2 plug clears the economizer when stacked | J2 is on the top side with its mating face at the board's left edge: the plug leaves sideways, away from the economizer below. Only the enclosure wall can interfere: check when mounting. |
+
 ## Open / verify
 
 1. IR155 encodings and duty->R formula vs Bender D00376 (unchanged from the handoff).
 2. ~~ADS1220 unused REFP0/REFN0~~: now left floating, per SBAS501D section 9.1.5 (AVSS works but leaks more). AIN3 must float when the VBB divider is not fitted, which it does (only DNP parts on it).
 3. IEC 60664-1 creepage numbers above: **verify**.
-4. HV-tap fuse part.
+4. HV-tap fuse: suggested part in section "Connectors"; confirm the holder fits the contactor box.
 5. SWD is HV-referenced: program only with J3 unplugged; later, a UART bootloader through the isolator.
 6. Firmware: first pass done (see above). Next: bench run on a Nucleo with a resistor-divider HV simulator at safe voltage.
 7. CAN: check the iso165C emulation against the VCU it will talk to (byte order of the lock
