@@ -14,7 +14,8 @@
 //   seq    0..255, +1 per frame (gaps = lost frames)
 //   mode   what MHS shows: OFF NORM UV SSTG SSTB DEV EARTH
 //   ok     OKHS / IMD_OK level as driven: 0 / 1
-//   state  OK, DEG (no valid measurement for 60 s, last result held), INT (R0 interlock tripped),
+//   state  OK, DEG (no valid measurement for 60 s: mode DEV, ok 0, rp/rn are the last result),
+//          INT (R0 interlock tripped),
 //          CAL (calibrating, not monitoring)
 //   rp rn  insulation HV+ / HV- to chassis in kOhm (integer), INF = no measurable leakage,
 //          - = no result yet

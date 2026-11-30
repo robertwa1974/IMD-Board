@@ -122,8 +122,7 @@ Outputs Monitor::step(uint32_t now, const Inputs& in) {
   if (in.inhibit) {
     st_.phase = Phase::Inhibited;
     out_.r0p = out_.r0n = false;
-    lastValidMs_ = now;   // not measuring on purpose: the held reading does not age
-    st_.stale = false;
+    lastValidMs_ = now - st_.ageMs;   // not measuring on purpose: the age is frozen, not reset
     return out_;
   }
   if (st_.phase == Phase::Inhibited) {
@@ -154,7 +153,11 @@ Outputs Monitor::step(uint32_t now, const Inputs& in) {
 
   // Held-reading age: HV is live and we are trying to measure.
   st_.ageMs = now - lastValidMs_;
-  st_.stale = st_.ageMs > cfg_.staleMs;
+  const bool stale = st_.ageMs > cfg_.staleMs;
+  if (stale != st_.stale) {
+    st_.stale = stale;
+    updateOutputs();
+  }
 
   // Pack-voltage transient: restart this phase rather than average across it.
   const bool relaxed = st_.restarts >= cfg_.maxRestarts;
@@ -199,6 +202,7 @@ void Monitor::finishCycle(const Inputs& in, uint32_t now) {
   st_.cycles++;
   st_.systemScope = scopeAtStart_;
   st_.lastRelaxed = cycleRelaxed_;
+  const bool cycleRelaxedNow = cycleRelaxed_;
   cycleRelaxed_ = false;
   const bool sst = !sstDone_;
   sstDone_ = true;
@@ -216,12 +220,13 @@ void Monitor::finishCycle(const Inputs& in, uint32_t now) {
     st_.ageMs = 0;
     st_.stale = false;
 
-    // Y-capacitance: both phases see the same total conductance at the chassis node.
+    // Y-capacitance: with a single capacitance both phases see the same total conductance, so the
+    // same time constant. Only then is the estimate used: a second capacitive path (e.g. a Y-cap
+    // behind its own resistance) makes the phases disagree and tau x G meaningless.
     const float tauN = trk_.tauMs();
     float tau = NAN;
-    if (!isnan(tauP_) && !isnan(tauN)) tau = 0.5f * (tauP_ + tauN);
-    else if (!isnan(tauP_)) tau = tauP_;
-    else if (!isnan(tauN)) tau = tauN;
+    if (!isnan(tauP_) && !isnan(tauN) && fabsf(tauP_ - tauN) <= 0.2f * 0.5f * (tauP_ + tauN))
+      tau = 0.5f * (tauP_ + tauN);
     st_.tauMs = tau;
     if (!isnan(tau)) {
       const float g = 1.0f / cfg_.r0 + 1.0f / cfg_.rdiv + (isinf(ins.rp) ? 0.0f : 1.0f / ins.rp) +
@@ -237,7 +242,9 @@ void Monitor::finishCycle(const Inputs& in, uint32_t now) {
       if (st_.lowCount >= cfg_.tripCycles || sst) st_.insOk = false;
     } else {
       st_.lowCount = 0;
-      if (st_.riso >= thr * (1.0f + cfg_.hysteresis)) st_.insOk = true;
+      // A relaxed cycle (looser VBUS limit during ripple) may trip a fault but never clear one:
+      // only a cycle measured under the strict limit can bring OKHS back.
+      if (!cycleRelaxedNow && st_.riso >= thr * (1.0f + cfg_.hysteresis)) st_.insOk = true;
     }
     const float wthr = cfg_.warnThreshold(in.vbus);
     if (st_.riso < wthr) {
@@ -245,7 +252,7 @@ void Monitor::finishCycle(const Inputs& in, uint32_t now) {
       if (st_.warnCount >= cfg_.tripCycles || sst) st_.insWarn = true;
     } else {
       st_.warnCount = 0;
-      if (st_.riso >= wthr * (1.0f + cfg_.hysteresis)) st_.insWarn = false;
+      if (!cycleRelaxedNow && st_.riso >= wthr * (1.0f + cfg_.hysteresis)) st_.insWarn = false;
     }
   } else if (st_.badCount < 255) {
     st_.badCount++;
@@ -268,6 +275,12 @@ void Monitor::finishCycle(const Inputs& in, uint32_t now) {
 }
 
 void Monitor::updateOutputs() {
+  if (st_.stale) {
+    // No valid measurement for staleMs: the last result is not shown as current.
+    out_.mhs = encodeMhs(MhsMode::DeviceError, 0.0f);
+    out_.okhs = false;
+    return;
+  }
   out_.mhs = encodeMhs(st_.mode, st_.riso / 1000.0f);
   // OKHS / IMD_OK: only a full, valid, in-range measurement may report OK.
   out_.okhs = st_.mode == MhsMode::Normal && st_.insOk;

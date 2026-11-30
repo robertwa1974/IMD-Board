@@ -274,7 +274,15 @@ Behaviour:
 - Tracks f = Vn/Vbus rather than raw volts, so pack-voltage changes under load do not look like settling.
 - A phase ends when it is settled (3-window exponential fit says < 0.0005 to go, or the windows are flat)
   or at `maxPhaseMs` (4 s default; raise it once the Y-cap is measured). The final value is the
-  extrapolated one when the tail is a clean exponential.
+  extrapolated one when the tail is a clean exponential; windows already flat to within 1e-5 of Vbus
+  are averaged instead. (Fixed 2026-11-30: the extrapolation formula cancelled catastrophically in
+  float on nearly flat windows, i.e. fast-settling low-resistance faults, and returned arbitrary
+  values; with a second slow capacitive path it once turned a 30k fault into a healthy 152k reading.)
+- **Not a single exponential.** A real vehicle can have a second capacitive path (a Y-cap behind its
+  own resistance). Simulated with paths of 0.2-4.7 s on top of the main Y-cap: every 30k fault on
+  either rail still trips; healthy systems read correctly or **low** (3-9 MOhm instead of 20 when the
+  slow path is longer than the 4 s phase timeout), never high. Test:
+  `test_two_time_constants_never_false_healthy`.
 - First cycle after power-up: 600 ms phases -> speed-start 30 Hz good/bad. OKHS / IMD_OK stay low
   until the first full measurement.
 - Priority: earth fault (E/KE differ by > max(10 V, 5 % Vbus) at the end of phase P, 2 cycles) >
@@ -289,8 +297,14 @@ Behaviour:
   warning 40-2000k). Stored in flash; a change takes effect at the next cycle without restarting the
   measurement. 100 ohm/V is the FMVSS 305 / ECE R100 minimum for DC circuits; 500 ohm/V is the
   AC-circuit figure and a common early warning.
-- INHIBIT: both switches open, outputs hold the last state. Contactor change: cycle restarts,
-  result labelled "pack" or "system".
+- **INHIBIT** (policy). Purpose: DC fast charging, where the charger runs its own insulation monitor
+  and two monitors on one bus disturb each other. While it is high: both R0 switches open, outputs
+  hold the last state, and it is flagged everywhere (UART flag 08, CAN VIFC "measurement off", the
+  ESP32 receiver's NOT_MEASURING). The reading's age is **frozen**, neither growing nor reset: a
+  stale reading stays stale (outputs invalid), and a fresh one must be followed by a new valid
+  cycle within the rest of its 60 s once INHIBIT ends. No maximum duration (a fast-charge session
+  takes as long as it takes). Whether contactors may stay closed while inhibited is the VCU's call;
+  the IMD only reports. Contactor change: cycle restarts, result labelled "pack" or "system".
 - **Pack-voltage transients** (acceleration, regen). Two effects skew the Vn/Vbus ratio: the chassis
   node lags a VBUS change through the Y-capacitance (it takes part of the step at once, then settles
   with the same ~80 ms time constant the measurement uses), and the ADC reads VBUS and VE ~11 ms
@@ -299,7 +313,9 @@ Behaviour:
   - a phase restarts if VBUS moved more than 0.5 % within it (or within one sample set), keeping the
     R0 switch as it is. Nothing measured across a transient is used.
   - After 5 restarts in a row (driving with continuous ripple), the phase is allowed to finish with a
-    2 % limit and twice the averaging window. That cycle is flagged `relaxed=1` in the status line.
+    2 % limit and twice the averaging window. That cycle is flagged `relaxed=1` in the status line
+    and frame flag 04. **A relaxed cycle may trip a fault or warning but never clears one**: only a
+    cycle measured under the strict limit can bring OKHS back (`test_relaxed_cycles_cannot_clear_a_fault`).
 - **Y-capacitance estimate**: each phase starts with a step of the chassis node that settles with
   tau = Cy / G, where G (R0 + dividers + leakage) is known once the cycle is solved. tau comes from
   the first three window means of each phase (ratio of successive differences), averaged over P
@@ -308,10 +324,14 @@ Behaviour:
   or below ~50 nF, which settles inside one 100 ms window). Simulation: within 10 % from 100 nF to
   1 uF, within 15 % with leakage and +/-0.5 V noise. Use it to set `maxPhaseMs` (>= ~6 x tau)
   instead of an LCR measurement; it also tracks what the chargers and DC-DCs add when connected.
-- **Held-reading age**: if no valid measurement completes for 60 s while HV is live and not
-  inhibited, the status line reports `state=DEGRADED` with the age. This is a warning, not a fault:
-  MHS / OKHS keep showing the last valid result. It clears with the next valid measurement.
-  (Hard device faults - no HV, bad VISO - are reported as device errors instead.)
+  It assumes one capacitance: a cycle is only used when phases P and N give the same time constant
+  (within 20 %); with a second slow path the estimate mostly stays unknown, and can be wrong.
+- **Stale reading = invalid outputs.** If no valid measurement completes for 60 s while HV is live,
+  MHS shows device error (40 Hz) and OKHS / IMD_OK go low: a stale reading is not a healthy one
+  (changed 2026-11-30 after peer review; it used to hold the last result). The status line says
+  `state=DEGRADED`, the frame `DEG` with mode `DEV` (Rp/Rn there are the last result, for
+  diagnostics), CAN sets "R_ISO outdated". It clears with the next valid measurement. (No HV or a
+  bad VISO is a device error straight away.)
 - **R0 interlock**: the output function refuses to turn on both R0 switches; if it is ever asked to,
   both stay off and the board latches a device error (MHS 40 Hz, OKHS low) until reset. The state
   machine never requests it; this guards against a future bug.
@@ -325,7 +345,7 @@ Behaviour:
   EEPROM emulation would erase "bank 2" on the single-bank 128 kB part (forced to bank 1), and the
   FDCAN HAL is off by default (switched on).
 
-Host tests (`pio test -e native`, 55 tests): bridge solve over a 6 x 6 grid of Rp/Rn, extrapolation, MHS
+Host tests (`pio test -e native`, 59 tests): bridge solve over a 6 x 6 grid of Rp/Rn, extrapolation, MHS
 encode -> IR155 decode round trip, and the state machine against a simulated vehicle (Y-cap,
 leakage, broken E or KE wire, dead switch, no HV, inhibit, contactor change, 1 uF Y-cap, +/-0.5 V
 noise, pack-voltage swings with the Y-cap step response: +/-3 % holds the reading and goes stale

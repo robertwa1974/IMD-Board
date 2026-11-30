@@ -488,7 +488,8 @@ static void sendFrame() {
     f.mode = imdproto::Mode::DeviceError;
   } else {
     f.state = s.stale ? imdproto::State::Degraded : imdproto::State::Ok;
-    f.mode = protoMode(s.mode);
+    // Stale: MHS shows device error and OKHS is low (imd_monitor.h staleMs).
+    f.mode = s.stale ? imdproto::Mode::DeviceError : protoMode(s.mode);
   }
   if (s.haveResult) {
     f.rpK = imdproto::ohmsToField(s.rp);
@@ -748,7 +749,7 @@ void loop() {
       return;
     }
     const imd::Status& s = monitor.status();
-    // state: ok | DEGRADED (no valid reading for 60 s, last one held) | INTERLOCK
+    // state: ok | DEGRADED (no valid reading for 60 s: outputs show device error) | INTERLOCK
     const char* state = r0Interlock ? "INTERLOCK" : s.stale ? "DEGRADED" : "ok";
     Serial.printf("# IMD mode=%s ok=%d warn=%d state=%s age=%lus Rp=%s Rn=%s Vbus=%ld.%01ld fP=%ldppm fN=%ldppm "
                   "scope=%s cyc=%lu settled=%d relaxed=%d restarts=%lu err=%u/%u Cy=%ldnF tau=%ldms avdd=%ldmV diag=%04X cal=%s%s\n",

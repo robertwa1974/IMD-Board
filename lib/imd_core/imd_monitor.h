@@ -45,8 +45,10 @@ struct Config {
   // averaging window (reported as a "relaxed" cycle) - e.g. steady driving with ripple on the pack.
   uint8_t maxRestarts = 5;
   float vbusStableRelaxed = 0.02f;
-  // No valid measurement for this long while HV is live and not inhibited -> "stale" warning.
-  // Outputs keep showing the last valid result (a warning, not a fault).
+  // No valid measurement for this long while HV is live -> "stale": a stale reading is not a healthy
+  // one, so MHS shows device error (40 Hz) and OKHS / IMD_OK drop until a valid cycle completes.
+  // INHIBIT freezes the age (neither grows nor resets): a fresh result must follow within the rest of
+  // the window after INHIBIT ends.
   uint32_t staleMs = 60000;
 
   float errThreshold(float vbus) const { return errAbsOhm > 0.0f ? errAbsOhm : responseOhmPerV * vbus; }
@@ -87,7 +89,7 @@ struct Status {
   bool noHv = false;         // VBUS below minVbus (device error)
   bool lastSettled = false;  // last cycle settled (vs. timed out)
   bool lastRelaxed = false;  // last cycle needed the relaxed VBUS-stability limit
-  bool stale = false;        // no valid measurement for cfg.staleMs while HV live (degraded)
+  bool stale = false;        // no valid measurement for cfg.staleMs while HV live: outputs invalid
   uint32_t ageMs = 0;        // time since the last valid measurement
   uint8_t restarts = 0;      // consecutive VBUS-transient restarts of the current phase
   uint32_t transientRestarts = 0;  // total, for diagnostics

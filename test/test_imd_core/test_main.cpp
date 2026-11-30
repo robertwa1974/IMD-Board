@@ -30,6 +30,9 @@ struct Plant {
   float err[3] = {1.0f, 1.0f, 1.0f};  // per-channel gain error of the real hardware (VBUS, VE, VKE)
   float noise = 0.0f;           // +/- volts of pseudo-random noise on every reading
   float vch = 0.0f;             // chassis voltage
+  // Optional second, slower capacitive path: C2 through R2 from chassis to HV- (e.g. a DC-DC's
+  // Y-cap behind its own filter impedance). Breaks the single-exponential assumption.
+  float c2 = 0.0f, r2 = 1e6f, v2 = 0.0f;
   uint32_t seed = 12345;
 
   static float g(float r) { return isinf(r) ? 0.0f : 1.0f / r; }
@@ -46,6 +49,15 @@ struct Plant {
     const float gTop = g(rp) + (r0p && sw ? 1.0f / r0 : 0.0f);
     const float gBot = g(rn) + (eBroken ? 0.0f : 1.0f / rdivE) + (keBroken ? 0.0f : 1.0f / rdivKE) +
                        (r0n && sw ? 1.0f / r0 : 0.0f);
+    if (c2 > 0.0f) {   // two capacitances: integrate (0.5 ms steps)
+      const float h = 0.0005f;
+      for (float t = 0; t < dt; t += h) {
+        const float i2 = (vch - v2) / r2;
+        vch += h * (gTop * (vbus - vch) - gBot * vch - i2) / cy;
+        v2 += h * i2 / c2;
+      }
+      return;
+    }
     const float vInf = vbus * gTop / (gTop + gBot);
     const float tau = cy / (gTop + gBot);
     vch = vInf + (vch - vInf) * expf(-dt / tau);
@@ -300,6 +312,56 @@ static void test_y_cap_estimate() {
   TEST_ASSERT_TRUE(isnan(t.mon.status().cy) || t.mon.status().cy < 60e-9f);
 }
 
+// Nearly flat windows (a low-resistance fault settles in milliseconds) used to go through
+// (v1*v3 - v2^2) / (v1 + v3 - 2*v2), which cancels in float and returned arbitrary values.
+static void test_extrapolate_is_stable_on_flat_windows() {
+  float v = -1.0f;
+  TEST_ASSERT_FALSE(extrapolate(0.930412f, 0.930413f, 0.9304132f, &v));   // flat: caller averages
+  TEST_ASSERT_FALSE(extrapolate(0.98825f, 0.98825f, 0.98825f, &v));
+  // A real step far from flat still extrapolates exactly.
+  TEST_ASSERT_TRUE(extrapolate(0.5f, 0.75f, 0.875f, &v));
+  TEST_ASSERT_FLOAT_WITHIN(1e-4f, 1.0f, v);
+  // Near 1.0 with small but real steps (the 30k-on-HV+ case): stays close to the true value.
+  TEST_ASSERT_TRUE(extrapolate(0.98800f, 0.98820f, 0.98830f, &v));
+  TEST_ASSERT_FLOAT_WITHIN(2e-5f, 0.98840f, v);
+}
+
+// The chassis node with a second, slower capacitive path is not a single exponential. Whatever
+// the readings, a real fault must never look healthy, and a healthy system must not read higher
+// than it is (reading low is the safe side). One of these cases (1 uF via 4.7 M, 30k on HV+)
+// read 152k with OKHS high before the extrapolation fix.
+static void test_two_time_constants_never_false_healthy() {
+  struct Slow { float c2, r2; } slow[] = {{200e-9f, 1e6f}, {1e-6f, 1e6f}, {1e-6f, 4.7e6f}, {4.7e-6f, 1e6f}};
+  for (const Slow& sl : slow) {
+    char msg[96];
+    {
+      Sim s;                             // fault on HV+
+      s.plant.c2 = sl.c2; s.plant.r2 = sl.r2;
+      s.plant.rp = 30e3f; s.plant.rn = INFINITY;
+      s.run(90.0f);
+      snprintf(msg, sizeof msg, "C2 %.0f nF via %.1f M: 30k on HV+ read %.0fk", sl.c2 * 1e9f, sl.r2 / 1e6f,
+               s.mon.status().rp / 1e3f);
+      TEST_ASSERT_FALSE_MESSAGE(s.out.okhs, msg);
+    }
+    {
+      Sim s;                             // fault on HV-
+      s.plant.c2 = sl.c2; s.plant.r2 = sl.r2;
+      s.plant.rp = INFINITY; s.plant.rn = 30e3f;
+      s.run(90.0f);
+      snprintf(msg, sizeof msg, "C2 %.0f nF via %.1f M: 30k on HV- read %.0fk", sl.c2 * 1e9f, sl.r2 / 1e6f,
+               s.mon.status().rn / 1e3f);
+      TEST_ASSERT_FALSE_MESSAGE(s.out.okhs, msg);
+    }
+    {
+      Sim s;                             // healthy: may read low, never high
+      s.plant.c2 = sl.c2; s.plant.r2 = sl.r2;
+      s.run(90.0f);
+      TEST_ASSERT_TRUE(s.out.okhs);
+      TEST_ASSERT_TRUE(s.mon.status().rp <= 20e6f * 1.1f && s.mon.status().rn <= 20e6f * 1.1f);
+    }
+  }
+}
+
 static void test_broken_ke_wire_is_earth_fault() {
   Sim s;
   s.plant.keBroken = true;
@@ -401,12 +463,15 @@ static void test_vbus_swings_hold_reading_then_go_stale() {
   TEST_ASSERT_FALSE(st.stale);
   s.run(40.0f);                // 70 s without a valid measurement
   TEST_ASSERT_TRUE(s.mon.status().stale);
-  TEST_ASSERT_TRUE_MESSAGE(s.mon.status().mode == MhsMode::Normal, "stale is a warning, not a fault");
-  TEST_ASSERT_TRUE(s.out.okhs);
+  TEST_ASSERT_TRUE_MESSAGE(s.mon.status().mode == MhsMode::Normal, "the last measured mode is kept for diagnostics");
+  TEST_ASSERT_FALSE_MESSAGE(s.out.okhs, "a stale reading is not a healthy one");
+  TEST_ASSERT_EQUAL_UINT8_MESSAGE(40, s.out.mhs.freqHz, "stale: MHS shows device error");
   s.setRipple(0);
   s.run(15.0f);
   TEST_ASSERT_FALSE(s.mon.status().stale);
   TEST_ASSERT_TRUE(s.mon.status().cycles > cycles);
+  TEST_ASSERT_TRUE_MESSAGE(s.out.okhs, "recovers with the next valid cycle");
+  TEST_ASSERT_EQUAL_UINT8(10, s.out.mhs.freqHz);
 }
 
 static void test_small_ripple_finishes_in_relaxed_mode() {
@@ -435,6 +500,64 @@ static void test_inhibit_does_not_go_stale() {
   s.inhibit = true;
   s.run(90.0f);
   TEST_ASSERT_FALSE(s.mon.status().stale);
+  TEST_ASSERT_TRUE_MESSAGE(s.out.okhs, "inhibit holds the last result (flagged as inhibited)");
+}
+
+// INHIBIT freezes the age: it neither hides an existing staleness nor resets the clock.
+static void test_inhibit_freezes_age_and_keeps_stale_outputs() {
+  Sim s;
+  s.run(15.0f);
+  s.setRipple(12.0f);          // no valid cycle from here
+  s.run(70.0f);
+  TEST_ASSERT_TRUE(s.mon.status().stale);
+  TEST_ASSERT_FALSE(s.out.okhs);
+  s.inhibit = true;            // e.g. DC fast charging starts
+  s.run(120.0f);
+  TEST_ASSERT_TRUE_MESSAGE(s.mon.status().stale, "inhibit must not turn a stale reading back into OK");
+  TEST_ASSERT_FALSE(s.out.okhs);
+  s.inhibit = false;
+  s.setRipple(0);
+  s.run(15.0f);
+  TEST_ASSERT_FALSE(s.mon.status().stale);
+  TEST_ASSERT_TRUE(s.out.okhs);
+
+  // Fresh result, then inhibit: after release the remaining window applies, not a new 60 s.
+  Sim t;
+  t.run(15.0f);
+  t.inhibit = true;
+  t.run(300.0f);
+  t.inhibit = false;
+  t.setRipple(12.0f);          // no valid cycle after release
+  t.run(62.0f);
+  TEST_ASSERT_TRUE_MESSAGE(t.mon.status().stale, "age kept counting from before the inhibit");
+  TEST_ASSERT_FALSE(t.out.okhs);
+}
+
+// Relaxed cycles (continuous ripple) may trip a fault but must not clear one.
+static void test_relaxed_cycles_cannot_clear_a_fault() {
+  Sim s;
+  s.plant.rn = 20e3f;          // 50 ohm/V: fault
+  s.run(20.0f);
+  TEST_ASSERT_FALSE(s.out.okhs);
+  s.plant.rn = 20e6f;          // repaired...
+  s.setRipple(2.4f);           // ...but measured only in relaxed mode
+  s.run(40.0f);
+  TEST_ASSERT_TRUE(s.mon.status().lastRelaxed);
+  assertRel(20e6f, s.mon.status().rn, 0.5f);   // the relaxed reading itself is fine
+  TEST_ASSERT_FALSE_MESSAGE(s.out.okhs, "a relaxed cycle cleared the fault");
+  s.setRipple(0);              // strict cycles again
+  s.run(20.0f);
+  TEST_ASSERT_TRUE(s.out.okhs);
+
+  // ...and a relaxed cycle can trip one.
+  Sim t;
+  t.run(15.0f);
+  TEST_ASSERT_TRUE(t.out.okhs);
+  t.setRipple(2.4f);
+  t.plant.rn = 20e3f;
+  t.run(40.0f);
+  TEST_ASSERT_TRUE(t.mon.status().lastRelaxed);
+  TEST_ASSERT_FALSE_MESSAGE(t.out.okhs, "a relaxed cycle must still trip");
 }
 
 // ------------------------------------------------------------------ calibration
@@ -599,6 +722,8 @@ int main() {
   RUN_TEST(test_warning_threshold_sets_and_clears_without_touching_okhs);
   RUN_TEST(test_absolute_thresholds_and_runtime_change);
   RUN_TEST(test_y_cap_estimate);
+  RUN_TEST(test_extrapolate_is_stable_on_flat_windows);
+  RUN_TEST(test_two_time_constants_never_false_healthy);
   RUN_TEST(test_broken_ke_wire_is_earth_fault);
   RUN_TEST(test_broken_e_wire_is_earth_fault_not_perfect_isolation);
   RUN_TEST(test_no_hv_is_device_error);
@@ -611,6 +736,8 @@ int main() {
   RUN_TEST(test_small_ripple_finishes_in_relaxed_mode);
   RUN_TEST(test_steady_vbus_is_never_relaxed);
   RUN_TEST(test_inhibit_does_not_go_stale);
+  RUN_TEST(test_inhibit_freezes_age_and_keeps_stale_outputs);
+  RUN_TEST(test_relaxed_cycles_cannot_clear_a_fault);
   RUN_TEST(test_cal_crc_and_validation);
   RUN_TEST(test_gain_cal_recovers_channel_errors);
   RUN_TEST(test_gain_cal_rejects_wrong_wiring);
