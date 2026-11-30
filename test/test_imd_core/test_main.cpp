@@ -2,6 +2,7 @@
 // decoder), and the Monitor state machine against a simulated vehicle.
 // Run: pio test -e native
 #include <unity.h>
+#include <initializer_list>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -26,6 +27,8 @@ struct Plant {
   float r0 = 480e3f;
   float rdivE = 4.818e6f, rdivKE = 4.818e6f;
   bool eBroken = false, keBroken = false, switchDead = false;
+  bool pStuckOn = false, nStuckOn = false;   // R0 switch shorted (always on)
+  float r0p = 0.0f, r0n = 0.0f;              // per-side R0 if one string differs (0 = r0)
   bool eTiedToHvp = false;            // calibration wiring: E and KE jumpered to HV+
   float err[3] = {1.0f, 1.0f, 1.0f};  // per-channel gain error of the real hardware (VBUS, VE, VKE)
   float noise = 0.0f;           // +/- volts of pseudo-random noise on every reading
@@ -44,11 +47,14 @@ struct Plant {
     vbus = v;
   }
 
-  void advance(float dt, bool r0p, bool r0n) {
+  void advance(float dt, bool r0pOn, bool r0nOn) {
     const bool sw = !switchDead && !eBroken;  // R0 reaches the chassis only through E
-    const float gTop = g(rp) + (r0p && sw ? 1.0f / r0 : 0.0f);
+    r0pOn = r0pOn || pStuckOn;
+    r0nOn = r0nOn || nStuckOn;
+    const float gR0p = 1.0f / (r0p > 0.0f ? r0p : r0), gR0n = 1.0f / (r0n > 0.0f ? r0n : r0);
+    const float gTop = g(rp) + (r0pOn && sw ? gR0p : 0.0f);
     const float gBot = g(rn) + (eBroken ? 0.0f : 1.0f / rdivE) + (keBroken ? 0.0f : 1.0f / rdivKE) +
-                       (r0n && sw ? 1.0f / r0 : 0.0f);
+                       (r0nOn && sw ? gR0n : 0.0f);
     if (c2 > 0.0f) {   // two capacitances: integrate (0.5 ms steps)
       const float h = 0.0005f;
       for (float t = 0; t < dt; t += h) {
@@ -358,6 +364,66 @@ static void test_two_time_constants_never_false_healthy() {
       s.run(90.0f);
       TEST_ASSERT_TRUE(s.out.okhs);
       TEST_ASSERT_TRUE(s.mon.status().rp <= 20e6f * 1.1f && s.mon.status().rn <= 20e6f * 1.1f);
+    }
+  }
+}
+
+// Both chassis wires broken at the board end: E is pulled about by R0 alone, KE reads 0. Must not
+// read as perfect isolation.
+static void test_both_chassis_wires_broken_is_not_healthy() {
+  Sim s;
+  s.plant.eBroken = true;
+  s.plant.keBroken = true;
+  s.run(20.0f);
+  TEST_ASSERT_FALSE(s.out.okhs);
+  TEST_ASSERT_TRUE(s.mon.status().mode == MhsMode::EarthFault || s.mon.status().mode == MhsMode::DeviceError);
+}
+
+// Isolated 5 V out of its window (UCC12050 failing / overloaded): device error, OKHS low.
+static void test_viso_out_of_window_is_device_error() {
+  for (float v : {4.2f, 6.0f}) {
+    Sim s;
+    s.run(15.0f);
+    TEST_ASSERT_TRUE(s.out.okhs);
+    Plant& p = s.plant;
+    for (int i = 0; i < 100; i++) {      // 3.5 s with VISO out of range
+      p.advance(0.035f, s.out.r0p, s.out.r0n);
+      Inputs in = p.read(s.out.r0p, s.out.r0n);
+      in.viso = v;
+      s.t += 35;
+      s.out = s.mon.step(s.t, in);
+    }
+    TEST_ASSERT_TRUE(s.mon.status().mode == MhsMode::DeviceError);
+    TEST_ASSERT_TRUE(s.mon.status().visoBad);
+    TEST_ASSERT_FALSE(s.out.okhs);
+    TEST_ASSERT_EQUAL_UINT8(40, s.out.mhs.freqHz);
+  }
+}
+
+// Single component faults on the HV side combined with a real 30k fault (75 ohm/V) on either rail:
+// none may look healthy. (They may cause false alarms or device errors: that is the safe side.)
+// A shorted R0-string part does shift the trip point: see docs/safety/fault-response-matrix.md.
+static void test_component_faults_do_not_hide_a_real_fault() {
+  enum F { PStuck, NStuck, VbusPartShort, R0pPartShort, R0nPartShort, VePartShort, KePartShort };
+  const F faults[] = {PStuck, NStuck, VbusPartShort, R0pPartShort, R0nPartShort, VePartShort, KePartShort};
+  for (F f : faults) {
+    for (int rail = 0; rail < 2; rail++) {
+      Sim s;
+      Plant& p = s.plant;
+      switch (f) {
+        case PStuck: p.pStuckOn = true; break;
+        case NStuck: p.nStuckOn = true; break;
+        case VbusPartShort: p.err[0] = 4.818f / 3.618f; break;   // one of four 1.2M shorted
+        case R0pPartShort: p.r0p = 360e3f; break;
+        case R0nPartShort: p.r0n = 360e3f; break;
+        case VePartShort: p.err[1] = 4.818f / 3.618f; break;
+        case KePartShort: p.err[2] = 4.818f / 3.618f; break;
+      }
+      if (rail == 0) { p.rp = 30e3f; p.rn = INFINITY; } else { p.rp = INFINITY; p.rn = 30e3f; }
+      s.run(40.0f);
+      char msg[64];
+      snprintf(msg, sizeof msg, "fault %d, 30k on %s looked healthy", (int)f, rail == 0 ? "HV+" : "HV-");
+      TEST_ASSERT_FALSE_MESSAGE(s.out.okhs, msg);
     }
   }
 }
@@ -724,6 +790,9 @@ int main() {
   RUN_TEST(test_y_cap_estimate);
   RUN_TEST(test_extrapolate_is_stable_on_flat_windows);
   RUN_TEST(test_two_time_constants_never_false_healthy);
+  RUN_TEST(test_both_chassis_wires_broken_is_not_healthy);
+  RUN_TEST(test_component_faults_do_not_hide_a_real_fault);
+  RUN_TEST(test_viso_out_of_window_is_device_error);
   RUN_TEST(test_broken_ke_wire_is_earth_fault);
   RUN_TEST(test_broken_e_wire_is_earth_fault_not_perfect_isolation);
   RUN_TEST(test_no_hv_is_device_error);

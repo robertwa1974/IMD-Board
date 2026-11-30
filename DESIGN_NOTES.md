@@ -176,7 +176,7 @@ G0B1 LQFP32 symbol, so `gen_lib.py` makes one from the pin data.
 | J1 | 2x6 elevated male header | Matches economizer J4 (table in HANDOFF.md section 6) |
 | J2 | Micro-Fit 3.0 2x6 (43045-1200) | Harness plug: 1 +12 V, 2/10 GND, 3 MHS, 4 OKHS, 5 CANL, 6 CANH, 7 CONT1, 8 CONT2, 9 INHIBIT (12 V level), 11 UART in, 12 UART out (3.3 V). CAN is only on J2: a stacked board that uses CAN takes just the CAN pair on J2. 12 V is diode-ORed with J1, so both may be connected (section "Stand-alone use") |
 | J3 | Micro-Fit 3.0 1x3 (600 V rated) | 1 HV+ (pack side, after the pack fuse), 3 HV-. Pin 2 unloaded, no copper |
-| J4 | Micro-Fit 3.0 1x2 | E, KE: two separate wires to chassis |
+| J4 | Micro-Fit 3.0 1x2 | E, KE: two separate wires to **two separate chassis points with separate fixings** (as for the IR155). If both land on one ring terminal or one bolt, losing that one joint is undetectable and reads as perfect insulation (fault matrix E-04) |
 | J5 | 1x5 2.54 mm | SWD (HV side) |
 
 HV tap leads get a fuse each in the harness, as close to the tap point as possible (a fuse protects
@@ -345,7 +345,7 @@ Behaviour:
   EEPROM emulation would erase "bank 2" on the single-bank 128 kB part (forced to bank 1), and the
   FDCAN HAL is off by default (switched on).
 
-Host tests (`pio test -e native`, 59 tests): bridge solve over a 6 x 6 grid of Rp/Rn, extrapolation, MHS
+Host tests (`pio test -e native`, 62 tests): bridge solve over a 6 x 6 grid of Rp/Rn, extrapolation, MHS
 encode -> IR155 decode round trip, and the state machine against a simulated vehicle (Y-cap,
 leakage, broken E or KE wire, dead switch, no HV, inhibit, contactor change, 1 uF Y-cap, +/-0.5 V
 noise, pack-voltage swings with the Y-cap step response: +/-3 % holds the reading and goes stale

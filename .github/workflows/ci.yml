@@ -1,0 +1,38 @@
+# Host tests and every firmware build on each push and pull request.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Host tests (simulated vehicle, protocols, calibration, CAN)
+        run: pio test -e native
+
+      - name: Firmware builds
+        run: |
+          pio run -e imd
+          pio run -e imd_nucleo_g0b1
+          pio run -e imd_nucleo_g031
+          pio run -e esp32can
+          pio run -e m5dial
