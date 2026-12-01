@@ -104,8 +104,8 @@ part("D", "Diode:SS14", "SS14", FP_SMA, {1: "VLV", 2: "12V_STACK"}, B, mpn="SS14
 part("D", "Diode:SS14", "SS14", FP_SMA, {1: "VLV", 2: "12V_J2"}, B, mpn="SS14", lcsc="C2480", ref="D8",
      note="Stand-alone input (J2), reverse polarity; diode-OR with D1")
 part("D", "Device:D_Zener", "SMBJ26A", "Diode_SMD:D_SMB", {1: "VLV", 2: "GND"}, B,
-     mpn="Littelfuse SMBJ26A (unidirectional TVS, 600 W): VBR >= 28.9 V survives a 24 V jump start, "
-         "clamps <= 42.1 V (LMR14206 abs max 45 V)", lcsc="C315992",
+     mpn="SMBJ26A (unidirectional TVS, 600 W; hongjiacheng, JLCPCB promotional): VBR >= 28.9 V survives "
+         "a 24 V jump start, clamps <= 42.1 V (LMR14206 abs max 45 V)", lcsc="C19077580",
      note="Load-dump clamp for stand-alone use (economizer already clamps when stacked)")
 C("10u 50V", "VLV", "GND", B, FP_C1206)
 C("100n 50V", "VLV", "GND", B)
@@ -117,12 +117,12 @@ part("#FLG", "power:PWR_FLAG", "PWR_FLAG", "", {1: "12V_J2"}, B, ref="#FLG06")
 B = "LV 5 V buck"
 part("U", "Regulator_Switching:LMR14206", "LMR14206XMK", "Package_TO_SOT_SMD:TSOT-23-6",
      {1: "BUCK_CB", 2: "GND", 3: "BUCK_FB", 4: "BUCK_SHDN", 5: "VLV", 6: "BUCK_SW"}, B,
-     mpn="LMR14206XMKE/NOPB", lcsc="C2071127", note="4.5-42 V in, 1.25 MHz, 0.6 A. Values from datasheet Fig. 10 (5 V out)")
+     mpn="LMR14206XMK/NOPB (XMKE / XMKX = same die, other reel)", lcsc="C2071402", note="4.5-42 V in, 1.25 MHz, 0.6 A. Values from datasheet Fig. 10 (5 V out)")
 R("100k", "VLV", "BUCK_SHDN", B, note="Datasheet: 100k from supply when SHDN may see >42 V")
 C("10n", "BUCK_SHDN", "GND", B, note="Soft start")
 C("2.2u 50V", "VLV", "GND", B, FP_C1206, note="CIN, at VIN/GND pins")
 C("150n", "BUCK_CB", "BUCK_SW", B, note="CBOOT >= 0.15 uF")
-part("D", "Diode:SS16", "SS16", FP_SMA, {1: "BUCK_SW", 2: "GND"}, B, mpn="SS16", lcsc="C2481",
+part("D", "Diode:SS16", "SS16", FP_SMA, {1: "BUCK_SW", 2: "GND"}, B, mpn="SS16 (hongjiacheng)", lcsc="C18199176",
      note="Catch diode, 60 V 1 A (datasheet example)")
 part("L", "Device:L", "15u", "Inductor_SMD:L_Bourns_SRN6045TA", {1: "BUCK_SW", 2: "5V_LV"}, B,
      mpn="Bourns SRN6045-150M", lcsc="C3224592", note="1.9 A rated (datasheet asks >= 1.1 A); same 6x6 land as SRN6045TA")
@@ -138,14 +138,15 @@ part("U", "Regulator_Linear:AP2112K-3.3", "AP2112K-3.3", FP_SOT235,
 C("1u", "5V_LV", "GND", B)
 C("1u", "3V3_LV", "GND", B)
 R("1k", "3V3_LV", "LED_PWR", B)
-part("D", "Device:LED", "green", FP_LED, {1: "GND", 2: "LED_PWR"}, B, note="LV power")
+part("D", "Device:LED", "red", FP_LED, {1: "GND", 2: "LED_PWR"}, B,
+     note="LV power. 2 V-class LED (JLCPCB basic): from 3V3 through 1k a 3 V InGaN green would barely light")
 
 # --------------------------------------------------------------------------- isolation barrier
 B = "Isolated power (barrier)"
-part("U", "imd:UCC12050", "UCC12050DVER", FP_SOIC16W,
+part("U", "imd:UCC12050", "UCC12050DVE", FP_SOIC16W,
      {3: "5V_LV", 1: "ISO_EN", 4: "GND", 5: None, 6: "GND", 7: "GND", 8: "GND", 2: "GND",
       14: "VISO_HV", 13: "VISO_HV", 10: "GND_HV", 11: "GND_HV", 12: "GND_HV",
-      9: "GND_HV", 15: "GND_HV", 16: "GND_HV"}, B, mpn="UCC12050DVER (UCC12051QDVERQ1 automotive)", lcsc="C504571",
+      9: "GND_HV", 15: "GND_HV", 16: "GND_HV"}, B, mpn="UCC12050DVE (tube; DVER = same part on reel; UCC12051QDVERQ1 automotive)", lcsc="C2868010",
      note="SEL=VISO -> 5.0 V. SYNC=GNDP (internal osc). NC 6-8 to GNDP, NC 10-12 to GNDS per datasheet")
 R("10k", "5V_LV", "ISO_EN", B, note="EN high = on")
 C("10u 50V", "5V_LV", "GND", B, FP_C1206, note="At VINP pin 3 / GNDP pin 2. 1206 50 V: keeps most of 10 uF at 5 V bias")
@@ -194,8 +195,8 @@ for sig in ("MHS", "OKHS"):
          mpn="LBSS84LT1G", lcsc="C8492", note="High-side switch, -50 V")
     R("470 1W", f"{sig}_HS", f"IMD_{sig}", B, FP_R2512,
       note="1 W: survives a dead short (0.55 W at 16 V). High = ~9.6 V into the IR155 2.2k load")
-    part("D", "Device:D_TVS", "SMAJ24CA", FP_SMA, {1: f"IMD_{sig}", 2: "GND"}, B, mpn="SMAJ24CA (bidirectional)",
-         lcsc="C113963", note="Harness ESD/transients, both polarities")
+    part("D", "Device:D_TVS", "SMAJ24CA", FP_SMA, {1: f"IMD_{sig}", 2: "GND"}, B, mpn="SMAJ24CA (bidirectional; hongjiacheng)",
+         lcsc="C19077542", note="Harness ESD/transients, both polarities")
 
 # =========================================================================== HV side
 B = "HV logic supply"
@@ -297,13 +298,13 @@ for src, net in (("CONT1_J2", "CONT1_CLOSED"), ("CONT2_J2", "CONT2_CLOSED"), ("I
     R("22k", src, net, B, note="12 V-level input: divider top")
     R("10k", net, "GND", B, note="Divider bottom (with the 100k pull-down: 9.1k)")
     part("D", "Diode:BAT54S", "BAT54S", FP_SOT23, {1: "GND", 2: "3V3_LV", 3: net}, B,
-         mpn="BAT54S", lcsc="C171786", note="Clamp to 3V3_LV / GND (load dump, ESD)")
+         mpn="BAT54S (hongjiacheng)", lcsc="C7420333", note="Clamp to 3V3_LV / GND (load dump, ESD)")
 # 3.3 V UART for a USB-serial adapter (calibration, status) when there is no economizer.
 R("1k", "UART_IN_J2", "UART_TO_IMD", B, note="Series protection; a 5 V adapter is clamped by U11")
 R("1k", "UART_FROM_IMD", "UART_OUT_J2", B, note="Series protection")
 part("U", "Power_Protection:SRV05-4", "SRV05-4", "Package_TO_SOT_SMD:SOT-23-6",
      {1: "UART_IN_J2", 2: "GND", 3: "UART_OUT_J2", 4: None, 5: "3V3_LV", 6: None}, B,
-     mpn="SRV05-4 (MSKSEMI)", lcsc="C2836319", note="ESD on the J2 UART pins")
+     mpn="SRV05-4 (hongjiacheng)", lcsc="C7420376", note="ESD on the J2 UART pins")
 
 # --------------------------------------------------------------------------- CAN
 # Bender iso165C-compatible CAN (firmware lib/imd_core/imd_iso165.h). Isolated transceiver across
@@ -343,7 +344,8 @@ for i in range(6):
 
 
 # --------------------------------------------------------------------------- JLCPCB part numbers
-# Generic parts by (value, footprint). Checked on jlcpcb.com / lcsc.com 2026-11-26; "B" = Basic library.
+# Generic parts by (value, footprint). Checked on jlcpcb.com / lcsc.com 2026-11-26 (LEDs, 470 1W:
+# JLCPCB assembly stock 2026-11-30); "B" = Basic library.
 LCSC_GENERIC = {
     ("100n", FP_C0603): "C14663",        # B  Yageo X7R 50 V
     ("100n 50V", FP_C0603): "C14663",    # B
@@ -365,9 +367,9 @@ LCSC_GENERIC = {
     ("5.6k", FP_R0603): "C23189",        # B
     ("1.2M", FP_R1206): "C118024",       #    Yageo RV1206FR-071M2L, 1 %, 500 V high-voltage series
     ("120k", FP_R1206): "C17908",        #    Uni-Royal 1 % 200 V
-    ("470 1W", FP_R2512): "C351718",     #    RESI 1 % 1 W
-    ("green", FP_LED): "C72043",
-    ("yellow", FP_LED): "C72038",
+    ("470 1W", FP_R2512): "C2907585",    #    FOJAN FRC2512J471TS 5 % 1 W, -55..+155 C
+    ("red", FP_LED): "C2286",            # B  KENTO KT-0603R, Vf 1.8-2.4 V
+    ("yellow", FP_LED): "C89811",        # P  NCD0603Y2, Vf 1.6-2.6 V
 }
 for _p in parts:
     if not _p["lcsc"]:

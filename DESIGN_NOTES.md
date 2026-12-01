@@ -251,9 +251,36 @@ Before ordering:
 3. Look at the 3D renders in `hw/fab/` and the routing in KiCad once yourself. Nothing is routed under
    the TPSI2140s (U8/U9): rule areas forbid tracks and vias between their pad rows on both layers (the
    GND_HV pour may pass underneath as a shield).
-4. Check stock on the day: UCC12050 (C504571) had only ~40-120 pieces; also the STM32G0B1KBT6
-   (C5270165, make sure it is not the KBT6N) and the ISO1042DWVR (C2671714).
+4. JLCPCB assembly stock is separate from LCSC's. At ordering (2026-11-30) five lines were short and
+   were swapped for same-function parts in stock: UCC12050DVE (C2868010, same chip as the DVER on a
+   tube), LMR14206XMK/NOPB (C2071402, same die), 470 ohm 1 W 5 % FOJAN (C2907585). Check stock on
+   the day: the UCC12050, the STM32G0B1KBT6
+   (C5270165, make sure it is not the KBT6N), the ISO1042DWVR (C2671714), the LMR14206 (4 in stock)
+   and the ISO7721DWVR (C2864013: 2 in stock, exactly enough for 2 boards).
+   To cut JLCPCB's $3-per-line extended-part fee, the generic protection parts and LEDs were moved
+   to basic or "promotional extended" parts (no fee), same package and ratings: SMBJ26A C19077580,
+   SS16 C18199176, SMAJ24CA C19077542, BAT54S C7420333, SRV05-4 C7420376 (all hongjiacheng), D4 red
+   KENTO KT-0603R C2286 (basic; 2 V class, runs from 3.3 V through 1k), D7 yellow NCD0603Y2 C89811.
+   No basic or promotional parts exist for the rest: the ICs, the 1.2M (must stay a 500 V RV1206),
+   the 120k 1206, the 470 ohm 1 W, CBOOT 150n, L1, L2, NUP2105 and the connectors.
 5. JP1 (CAN termination) is bare copper: close it with solder only if the IMD is at an end of the bus.
+6. **JLCPCB placement preview: eight parts come out rotated** (their part models disagree with the
+   KiCad footprints). Corrected by hand in the preview at the first order (2026-11-30), every
+   polarised part then checked pin 1 by pin 1. All clockwise in JLCPCB's preview tool:
+   - U1 (LMR14206, TSOT-23-6): 180 deg
+   - U2 (AP2112K, SOT-23-5): 90 deg
+   - U3 (UCC12050, SOIC-16W): 90 deg
+   - U4 (ISO7763F, SOIC-16W): 90 deg
+   - U6 (LP5907, SOT-23-5): 180 deg
+   - U7 (STM32G0B1, LQFP-32): 90 deg (square package: easy to miss)
+   - U10 (ADS1220, TSSOP-16): 90 deg
+   - U12 (ISO1042, SOIC-8W): 90 deg
+   The first attempt at this list (lost before saving) had U10 at 180 deg and U1/U3/U4/U12 unchanged;
+   the dots decide, not the list.
+   Rule for any part: the pink pin-1 dot on the corner with KiCad's white silkscreen triangle, the
+   body's leads over the pads. Not built into the CPL: re-order from the saved JLCPCB project, or
+   repeat these and check every dot again. Save the project in JLCPCB before leaving the preview
+   page, or the corrections are lost.
 
 ## Firmware (first pass)
 

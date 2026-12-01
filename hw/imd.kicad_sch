@@ -10351,7 +10351,7 @@
 				)
 			)
 		)
-		(property "MPN" "Littelfuse SMBJ26A (unidirectional TVS, 600 W): VBR >= 28.9 V survives a 24 V jump start, clamps <= 42.1 V (LMR14206 abs max 45 V)"
+		(property "MPN" "SMBJ26A (unidirectional TVS, 600 W; hongjiacheng, JLCPCB promotional): VBR >= 28.9 V survives a 24 V jump start, clamps <= 42.1 V (LMR14206 abs max 45 V)"
 			(at 204.47 22.86 0)
 			(hide yes)
 			(effects
@@ -10360,7 +10360,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C315992"
+		(property "LCSC" "C19077580"
 			(at 204.47 22.86 0)
 			(hide yes)
 			(effects
@@ -11208,7 +11208,7 @@
 				)
 			)
 		)
-		(property "MPN" "LMR14206XMKE/NOPB"
+		(property "MPN" "LMR14206XMK/NOPB (XMKE / XMKX = same die, other reel)"
 			(at 299.72 27.94 0)
 			(hide yes)
 			(effects
@@ -11217,7 +11217,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C2071127"
+		(property "LCSC" "C2071402"
 			(at 299.72 27.94 0)
 			(hide yes)
 			(effects
@@ -12108,7 +12108,7 @@
 				)
 			)
 		)
-		(property "MPN" "SS16"
+		(property "MPN" "SS16 (hongjiacheng)"
 			(at 288.29 60.96 0)
 			(hide yes)
 			(effects
@@ -12117,7 +12117,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C2481"
+		(property "LCSC" "C18199176"
 			(at 288.29 60.96 0)
 			(hide yes)
 			(effects
@@ -13731,7 +13731,7 @@
 				)
 			)
 		)
-		(property "Value" "green"
+		(property "Value" "red"
 			(at 506.73 25.4 0)
 			(effects
 				(font
@@ -13766,7 +13766,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C72043"
+		(property "LCSC" "C2286"
 			(at 506.73 22.86 0)
 			(hide yes)
 			(effects
@@ -13775,7 +13775,7 @@
 				)
 			)
 		)
-		(property "Notes" "LV power"
+		(property "Notes" "LV power. 2 V-class LED (JLCPCB basic): from 3V3 through 1k a 3 V InGaN green would barely light"
 			(at 506.73 22.86 0)
 			(hide yes)
 			(effects
@@ -13904,7 +13904,7 @@
 				)
 			)
 		)
-		(property "Value" "UCC12050DVER"
+		(property "Value" "UCC12050DVE"
 			(at 41.91 133.35 0)
 			(effects
 				(font
@@ -13939,7 +13939,7 @@
 				)
 			)
 		)
-		(property "MPN" "UCC12050DVER (UCC12051QDVERQ1 automotive)"
+		(property "MPN" "UCC12050DVE (tube; DVER = same part on reel; UCC12051QDVERQ1 automotive)"
 			(at 41.91 119.38 0)
 			(hide yes)
 			(effects
@@ -13948,7 +13948,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C504571"
+		(property "LCSC" "C2868010"
 			(at 41.91 119.38 0)
 			(hide yes)
 			(effects
@@ -18903,7 +18903,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C351718"
+		(property "LCSC" "C2907585"
 			(at 542.29 124.46 0)
 			(hide yes)
 			(effects
@@ -19052,7 +19052,7 @@
 				)
 			)
 		)
-		(property "MPN" "SMAJ24CA (bidirectional)"
+		(property "MPN" "SMAJ24CA (bidirectional; hongjiacheng)"
 			(at 461.01 146.05 0)
 			(hide yes)
 			(effects
@@ -19061,7 +19061,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C113963"
+		(property "LCSC" "C19077542"
 			(at 461.01 146.05 0)
 			(hide yes)
 			(effects
@@ -20059,7 +20059,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C351718"
+		(property "LCSC" "C2907585"
 			(at 115.57 234.95 0)
 			(hide yes)
 			(effects
@@ -20208,7 +20208,7 @@
 				)
 			)
 		)
-		(property "MPN" "SMAJ24CA (bidirectional)"
+		(property "MPN" "SMAJ24CA (bidirectional; hongjiacheng)"
 			(at 33.02 257.81 0)
 			(hide yes)
 			(effects
@@ -20217,7 +20217,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C113963"
+		(property "LCSC" "C19077542"
 			(at 33.02 257.81 0)
 			(hide yes)
 			(effects
@@ -22910,7 +22910,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C72038"
+		(property "LCSC" "C89811"
 			(at 316.23 264.16 0)
 			(hide yes)
 			(effects
@@ -31035,7 +31035,7 @@
 				)
 			)
 		)
-		(property "MPN" "BAT54S"
+		(property "MPN" "BAT54S (hongjiacheng)"
 			(at 405.13 306.07 0)
 			(hide yes)
 			(effects
@@ -31044,7 +31044,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C171786"
+		(property "LCSC" "C7420333"
 			(at 405.13 306.07 0)
 			(hide yes)
 			(effects
@@ -31529,7 +31529,7 @@
 				)
 			)
 		)
-		(property "MPN" "BAT54S"
+		(property "MPN" "BAT54S (hongjiacheng)"
 			(at 468.63 306.07 0)
 			(hide yes)
 			(effects
@@ -31538,7 +31538,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C171786"
+		(property "LCSC" "C7420333"
 			(at 468.63 306.07 0)
 			(hide yes)
 			(effects
@@ -32023,7 +32023,7 @@
 				)
 			)
 		)
-		(property "MPN" "BAT54S"
+		(property "MPN" "BAT54S (hongjiacheng)"
 			(at 405.13 350.52 0)
 			(hide yes)
 			(effects
@@ -32032,7 +32032,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C171786"
+		(property "LCSC" "C7420333"
 			(at 405.13 350.52 0)
 			(hide yes)
 			(effects
@@ -32516,7 +32516,7 @@
 				)
 			)
 		)
-		(property "MPN" "SRV05-4 (MSKSEMI)"
+		(property "MPN" "SRV05-4 (hongjiacheng)"
 			(at 392.43 421.64 0)
 			(hide yes)
 			(effects
@@ -32525,7 +32525,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C2836319"
+		(property "LCSC" "C7420376"
 			(at 392.43 421.64 0)
 			(hide yes)
 			(effects

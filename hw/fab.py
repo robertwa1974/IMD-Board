@@ -39,19 +39,22 @@ def gerbers():
 
 
 def bom():
-    """JLCPCB BOM: Comment, Designator, Footprint, LCSC Part #. Grouped by value+footprint+LCSC."""
+    """JLCPCB BOM: Comment, Designator, Footprint, LCSC Part #. One line per LCSC part number (JLCPCB
+    rejects the same part number on two lines, e.g. "100n" and "100n 50V" both C14663); parts without
+    one are grouped by value + footprint + MPN."""
     groups = OrderedDict()
     for p in design.parts:
         if not p["footprint"] or p["ref"].startswith(("#", "H", "JP")):   # JP = solder jumper (copper only)
             continue
         fp = p["footprint"].split(":")[1]
-        key = (p["value"], fp, p["lcsc"], p["mpn"])
+        key = ("lcsc", p["lcsc"], fp) if p["lcsc"] else ("val", p["value"], fp, p["mpn"])
         groups.setdefault(key, []).append(p)
     path = os.path.join(OUT, "imd_bom_jlcpcb.csv")
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["Comment", "Designator", "Footprint", "LCSC Part #", "MPN", "Qty", "Notes"])
-        for (val, fp, lcsc, mpn), ps in groups.items():
+        for key, ps in groups.items():
+            val, fp, lcsc, mpn = ps[0]["value"], key[-2] if key[0] == "val" else key[2], ps[0]["lcsc"], ps[0]["mpn"]
             refs = sorted((p["ref"] for p in ps), key=lambda r: (r.rstrip("0123456789"), int(r.lstrip("ABCDEFGHIJKLMNOPQRSTUVWXYZ#"))))
             uniq = {p["note"] for p in ps if p["note"]}
             if len(uniq) == 1 and all(p["note"] for p in ps):

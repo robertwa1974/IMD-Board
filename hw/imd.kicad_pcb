@@ -9784,7 +9784,7 @@
 				)
 			)
 		)
-		(property "Value" "UCC12050DVER"
+		(property "Value" "UCC12050DVE"
 			(at 0 6.1 0)
 			(layer "F.Fab")
 			(hide yes)
@@ -20519,7 +20519,7 @@
 				)
 			)
 		)
-		(property "Value" "green"
+		(property "Value" "red"
 			(at 0 1.43 90)
 			(layer "F.Fab")
 			(hide yes)
