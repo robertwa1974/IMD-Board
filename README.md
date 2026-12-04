@@ -32,6 +32,7 @@ inhibit inputs, UART): see DESIGN_NOTES "Stand-alone use".
 
 | Path | What |
 |---|---|
+| `OPERATORS_MANUAL.md` | Fitting, programming, calibration, installation, outputs, commands, troubleshooting |
 | `HANDOFF.md` | Requirements, measurement method, economizer interface |
 | `DESIGN_NOTES.md` | Part choices, calculations, PCB rules, firmware behaviour, protocols, peer review, open items |
 | `docs/safety/` | Fault-response matrix |
