@@ -1,4 +1,4 @@
-# IMD board: design notes (rev A, first pass: schematic, PCB, firmware)
+# OpenIMD: design notes (rev A, first pass: schematic, PCB, firmware)
 
 Companion to `HANDOFF.md` (requirements) and `hw/design.py` (the netlist, single source of truth).
 Everything here is for a 96S NMC pack (max 403 V), designed to the 450 V class. The 800 V option was
@@ -495,7 +495,7 @@ Mapping:
   outdated (no result yet, or no valid measurement for 60 s).
 - Get commands: status (STATUS_EXT from the diag word), R_ISO with fault side (HV+/HV-) and cycle
   count, error / warning threshold (the value in force at the present VBUS), mean factor, HV1 voltage
-  (HV2 = 0), versions, test counter, manufacturer string ("DIY-IMD"), VIFC status, relay state, lock
+  (HV2 = 0), versions, test counter, manufacturer string ("OpenIMD"), VIFC status, relay state, lock
   mode, alive.
 - Set commands: error threshold 0x28, warning threshold 0x29, mean factor 0x2B, virtual HV relays
   0xD2. The mean factor sets the number of low cycles in a row before a trip, **capped at 4**: one
@@ -679,3 +679,5 @@ Not adopted, and why:
    the bus ends on the truck.
 8. FDCAN bit timing assumes a 64 MHz PCLK (the generic G0B1 variant's clock setup); `can_bus.cpp`
    refuses to start if the clock does not divide evenly, and the diag word then shows bit 0800.
+9. Rev B: change the back silkscreen from "IMD board rev A" to "OpenIMD rev B" (renamed 2026-12-04;
+   rev A was already at JLCPCB, so its silkscreen was left as it is).

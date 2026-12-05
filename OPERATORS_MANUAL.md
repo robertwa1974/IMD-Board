@@ -1,6 +1,6 @@
-# IMD Board: Operator's Manual
+# OpenIMD: Operator's Manual
 
-Board revision A, firmware 2.0.
+Board revision A, firmware 2.0. (Rev A boards are still labelled "IMD board" on the back.)
 
 This board is an insulation monitor (IMD) for a high-voltage traction system. It measures the
 insulation resistance from HV+ and from HV- to the vehicle chassis, and tells the vehicle controller
@@ -270,7 +270,7 @@ the replies come back prefixed `IMD> `. For example `imd send CFG`. The economiz
 Power-cycle the board. It prints:
 
 ```
-IMD fw 2.0 start, ADS1220 ok
+OpenIMD fw 2.0 start, ADS1220 ok
 CAL steps=-- gain_ppm vbus=+0 ve=+0 vke=+0 r0=480000 rdiv=2409000 (nominal values: run CAL GAIN, then CAL BRIDGE)
 CFG CONT1=HIGH CONT2=HIGH INHIBIT=HIGH ERR=150/V WARN=500/V MEAN=2 (trips after 2) CAN=500 DETAIL=OFF
 ```

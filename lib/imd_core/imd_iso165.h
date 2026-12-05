@@ -113,7 +113,7 @@ struct Frame {
 };
 
 constexpr uint8_t kFwMajor = 2, kFwMinor = 0;
-constexpr const char* kManufacturer = "DIY-IMD";
+constexpr const char* kManufacturer = "OpenIMD";
 
 class Server {
  public:

@@ -113,8 +113,9 @@ static void test_get_commands() {
   TEST_ASSERT_EQUAL_UINT16(3, w(r, 1));
   TEST_ASSERT_EQUAL_UINT8(kFwMinor, r.data[3]);
   TEST_ASSERT_EQUAL_UINT8(kFwMajor, r.data[4]);
-  TEST_ASSERT_EQUAL_UINT8('D', req(srv, s, &set, kCmdGetMfr, 0).data[3]);
-  TEST_ASSERT_EQUAL_UINT8('I', req(srv, s, &set, kCmdGetMfr, 1).data[3]);
+  TEST_ASSERT_EQUAL_UINT8('O', req(srv, s, &set, kCmdGetMfr, 0).data[3]);
+  TEST_ASSERT_EQUAL_UINT8('p', req(srv, s, &set, kCmdGetMfr, 1).data[3]);
+  TEST_ASSERT_EQUAL_UINT8('D', req(srv, s, &set, kCmdGetMfr, 6).data[3]);
   TEST_ASSERT_EQUAL_UINT8(0, req(srv, s, &set, kCmdGetMfr, 40).data[3]);
   TEST_ASSERT_EQUAL_UINT16(0, w(req(srv, s, &set, kCmdGetAlive), 1));
   TEST_ASSERT_EQUAL_UINT16(0, w(req(srv, s, &set, kCmdGetStatus), 1));

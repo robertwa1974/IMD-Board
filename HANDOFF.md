@@ -1,4 +1,4 @@
-# Handoff: DIY HV Insulation Monitor (IMD) for EV conversions
+# Handoff: DIY HV Insulation Monitor (IMD) for EV conversions (now OpenIMD)
 
 Owner: Rob. Written 2026-11-25 from a claude.ai design session, for continuing in Claude Code.
 Status (updated 2026-11-25, Claude Code session): first-pass schematic exists (`hw/`, generated

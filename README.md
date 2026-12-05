@@ -1,8 +1,8 @@
-# DIY insulation monitor (IMD) for EV conversions
+# OpenIMD: open-source insulation monitor for EV conversions
 
-[![CI](https://github.com/robertwa1974/IMD-Board/actions/workflows/ci.yml/badge.svg)](https://github.com/robertwa1974/IMD-Board/actions/workflows/ci.yml)
+[![CI](https://github.com/robertwa1974/OpenIMD/actions/workflows/ci.yml/badge.svg)](https://github.com/robertwa1974/OpenIMD/actions/workflows/ci.yml)
 
-An insulation monitoring device for DIY EV conversions. It measures the insulation resistance from
+OpenIMD is an insulation monitoring device (IMD) for DIY EV conversions. It measures the insulation resistance from
 HV+ and HV- to chassis using a switched-resistor bridge, and has Bender IR155-compatible outputs
 (MHS PWM + OKHS) plus a Bender iso165C-compatible CAN interface. It stacks on the contactor economizer
 board, or runs stand-alone with one 12-pin harness plug (power, MHS/OKHS, CAN, optional contactor and
@@ -11,6 +11,9 @@ inhibit inputs, UART): see DESIGN_NOTES "Stand-alone use".
 > **DIY and uncertified.** This is a prototype that has not been built or run on hardware. It is not a
 > substitute for a certified insulation monitor in a product. Its job is to tell you when a high-voltage
 > system is unsafe, so treat every claim below as "designed and simulated", not "proven".
+>
+> OpenIMD is an independent project. It is not affiliated with Bender, openinverter.org or the
+> OpenInverter project; "IR155" and "iso165C" are named only to describe the compatible interfaces.
 
 ![Rev A, top side (render)](hw/fab/imd_3d_top.png)
 

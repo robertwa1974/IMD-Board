@@ -620,7 +620,7 @@ void setup() {
   SPI.setSCLK(pins::ADC_SCK);
   SPI.begin();
   adcOk = adc.begin();
-  Serial.printf("IMD fw %u.%u start%s, ADS1220 %s\n", iso165::kFwMajor, iso165::kFwMinor,
+  Serial.printf("OpenIMD fw %u.%u start%s, ADS1220 %s\n", iso165::kFwMajor, iso165::kFwMinor,
                 wdtReset ? " after WATCHDOG reset" : "", adcOk ? "ok" : "NOT RESPONDING");
   showCal();
   showSettings();

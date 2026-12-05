@@ -171,7 +171,7 @@ pio run -e imd_nucleo_g031 -t upload
 pio device monitor -b 115200
 ```
 
-You should see the banner (`IMD fw 2.0 start, ADS1220 ok`), the calibration and settings lines
+You should see the banner (`OpenIMD fw 2.0 start, ADS1220 ok`), the calibration and settings lines
 (`CFG ... ERR=150/V WARN=500/V MEAN=2 (trips after 2) CAN=n/a`), a `$IMD,2,...` frame every 0.5 s and a `# IMD ...`
 line every second. `LOG OFF` silences the `#` lines. Until both calibration steps are done the frame's
 last field (diag) shows `0080` (not calibrated).
