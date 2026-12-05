@@ -40,7 +40,7 @@ bench the ADC reads the model's nodes directly, so:
 - For CAN: a 3.3 V CAN transceiver module (SN65HVD230 type) and a USB-CAN adapter (CANable / PCAN).
 - ADS1220 breakout module, 3.3 V. Check its schematic: **CLK tied to DGND** (internal oscillator),
   REFP0/REFN0 not tied to anything that would load the inputs, no input dividers on AIN0-2.
-- 74HC4066 (DIP-14), breadboard, jumper wires.
+- 74HC4066 (DIP-14; a CD74HCT4066 also works, powered from 5 V: section 3.1b), breadboard, jumper wires.
 - 1 % resistors: 2 x 4.7 k, 2 x 47 k, 2 x 1.2 k, 2 x 10 k (VISO divider), 10 k (Rcal), 100 ohm,
   1 k, 3 x 10 k pull-downs, 3 x 1 k (LEDs), and the leakage set in section 5.
 - 22 uF capacitor, 3 LEDs, AA cell + holder, a push button, the Fluke.
@@ -122,6 +122,11 @@ PA2/PA3 = the ST-Link USB port, as on the G031.
 ```
 
 - Pin 14 to 3V3, pin 7 to GND, 100 nF across them right at the chip.
+- **CD74HCT4066 (HCT, e.g. Digi-Key 296-2122-5-ND) instead: pin 14 to +5V, not 3V3.** HCT parts are
+  only specified at 4.5-5.5 V. Same pinout. The 3.3 V control signals still work (HCT reads above
+  2.0 V as high), the 1.5 V bench signals are well inside a 0-5 V supply, and the ~70 ohm switch
+  resistance matches the HC part (`CAL BRIDGE` absorbs it). Everything else stays as written; the
+  ADS1220 stays on 3V3.
 - Switch 1 (R0P): pin 1 to the 4.7 k from HVP, pin 2 to E. Control pin 13 from A3.
 - Switch 2 (R0N): pin 4 to E, pin 3 to the 4.7 k to GND. Control pin 5 from CN10 pin 22.
 - **Tie the unused controls (pins 6 and 12) to GND**: floating CMOS inputs switch at random. Pins
